@@ -73,28 +73,4 @@ private:
     std::array<juce::Rectangle<float>, numModes> switcherRects;
 };
 
-/** The TALK PAD: drag across to pick the vowel, up and down to change the mouth size.
-    The dot shows where the vowel is right now, MOVE included, with a short trail. */
-class TalkPad final : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    explicit TalkPad (ToxnAudioProcessor&);
-    ~TalkPad() override;
-    void update();
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-
-private:
-    juce::Rectangle<float> padArea() const;   // board coordinates
-    void setFrom (juce::Point<float> boardPos);
-
-    ToxnAudioProcessor& proc;
-    juce::RangedAudioParameter* vowel;
-    juce::RangedAudioParameter* size;
-    bool dragging = false;
-    std::array<juce::Point<float>, 28> trail {};
-    int trailHead = 0, trailCount = 0;
-};
 } // namespace toxn::ui

@@ -1,6 +1,6 @@
 // TOXN - opens the built TOXN.vst3 in a window and plays a bass line into it in real time, at 140 BPM,
-// so the scope, analyzers, talk pad, tiles and meters can be checked (and screenshotted) without a DAW.
-// Usage: ToxnUiPreview /path/to/TOXN.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..8] [print=1]
+// so the scope, analyzers, tiles, SIMPLE knobs and meters can be checked (and screenshotted) without a DAW.
+// Usage: ToxnUiPreview /path/to/TOXN.vst3 [seconds] [width] [Param Name=0..1 ...] [theme=0..2] [analyzer=0..3] [module=0..7] [view=simple|full] [shot=file.png]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cstdio>
@@ -90,25 +90,6 @@ private:
 };
 
 /** Records one note of the plugin as it is set now, to load as a print (what PRINT does inside the plugin). */
-static juce::String recordPrint (juce::AudioPluginInstance& inst, double sr)
-{
-    const int n = (int) (sr * 60.0 / 140.0 * 4.0);
-    juce::AudioBuffer<float> buf (2, 512);
-    juce::MemoryBlock mb ((size_t) n * sizeof (juce::int16));
-    auto* d = static_cast<juce::int16*> (mb.getData());
-    for (int s = 0; s < n; s += 512)
-    {
-        juce::MidiBuffer midi;
-        if (s == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 127), 0);
-        buf.clear();
-        inst.processBlock (buf, midi);
-        for (int i = 0; i < 512 && s + i < n; ++i)
-            d[s + i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (buf.getSample (0, i) * 32767.0f)));
-    }
-    juce::MidiBuffer off; off.addEvent (juce::MidiMessage::allNotesOff (1), 0);
-    buf.clear(); inst.processBlock (buf, off);
-    return mb.toBase64Encoding();
-}
 
 int main (int argc, char** argv)
 {
@@ -128,7 +109,7 @@ int main (int argc, char** argv)
     inst->prepareToPlay (sr, 512);
 
     juce::StringPairArray look;
-    bool wantPrint = false;
+    juce::String view;
     juce::String shotPath;
     for (int a = 4; a < argc; ++a)
     {
@@ -139,7 +120,7 @@ int main (int argc, char** argv)
         if (name == "module") { look.set ("uiModule", value); continue; }
         if (name == "keys") { look.set ("uiKeys", value); continue; }
         if (name == "shot") { shotPath = value; continue; }
-        if (name == "print") { wantPrint = value.getIntValue() > 0; continue; }
+        if (name == "view") { view = value; continue; }
         bool found = false;
         for (auto* p : inst->getParameters())
             if (p->getName (64) == name) { p->setValueNotifyingHost (value.getFloatValue()); found = true; }
@@ -148,21 +129,12 @@ int main (int argc, char** argv)
     juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
 
     {
-        const auto printData = wantPrint ? recordPrint (*inst, sr) : juce::String();
         juce::MemoryBlock s0; inst->getStateInformation (s0);
         auto ws = unwrap (s0);
         if (auto* xml = ws.plugin.get())
         {
             for (auto& k : look.getAllKeys()) xml->setAttribute (k, look[k].getIntValue());
-            if (wantPrint)
-            {
-                auto* pt = xml->createNewChildElement ("PRINT");
-                pt->setAttribute ("rate", sr);
-                pt->setAttribute ("layers", 2);
-                pt->setAttribute ("data", printData);
-                for (auto* e : xml->getChildIterator())
-                    if (e->hasTagName ("PARAM") && e->getStringAttribute ("id") == "print_on") e->setAttribute ("value", 1.0);
-            }
+            if (view.isNotEmpty()) xml->setAttribute ("uiView", view);
             auto s1 = rewrap (ws);
             inst->setStateInformation (s1.getData(), (int) s1.getSize());
         }

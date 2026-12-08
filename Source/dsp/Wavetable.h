@@ -1,5 +1,5 @@
 #pragma once
-// TOXN - the LAYER's WAVETABLE: a stack of single-cycle waves, stored band-limited at several sizes so high notes never alias.
+// TOXN - OSC A and B's wavetables: a stack of single-cycle waves, stored band-limited at several sizes so high notes never alias.
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <memory>
 #include <vector>
@@ -40,10 +40,10 @@ struct Wavetable
 /** Builds a playable table from raw waves (numFrames x frameLen, each wave made zero-mean and peak-normalised). */
 std::shared_ptr<const Wavetable> makeWavetable (std::vector<float> raw, int numFrames, const juce::String& name, const juce::String& path = {});
 
-/** The factory tables (Grind, Vocal, Fold, Pulse, Metal, Reso Saw), built once and shared. */
+/** The factory tables (Warm Saw, Hollow, Organ, Reso Saw, Pulse, Grind, Vocal, Fold, Metal), built once and shared. */
 const std::vector<std::shared_ptr<const Wavetable>>& factoryWavetables();
-constexpr int kNumFactoryTables = 6;
-constexpr int kUserTable = 6;           // wt_table's last choice: YOURS
+constexpr int kNumFactoryTables = 9;
+constexpr int kUserTable = 9;           // the table menus' last choice: YOURS
 
 /** Turns a WAV's samples into waves: whole 2048-sample frames when there are at least two of them,
     otherwise one cycle stretched to 2048. At most maxFrames are kept, spread evenly. Returns numFrames, or 0. */

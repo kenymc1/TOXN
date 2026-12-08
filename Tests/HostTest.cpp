@@ -117,7 +117,7 @@ int main (int argc, char** argv)
             CHECK (params.size() >= 60 && params.size() < 200, "%d TOXN parameters exposed to the host (%d with the MIDI CC ones)", params.size(), inst->getParameters().size());
             CHECK (inst->getName() == "TOXN", "name is TOXN");
             {
-                const char* want[] = { "Growl", "Mangle", "Vowel", "Cutoff", "Layer FM", "Grit 1 Drive", "Squash", "Drop" };
+                const char* want[] = { "Cutoff", "Resonance", "Drive", "Drop", "Decay", "Glide", "Detune", "Squash" };
                 bool inOrder = params.size() >= 8;
                 juce::String got;
                 for (int k = 0; k < 8 && k < params.size(); ++k) { inOrder = inOrder && params[k]->getName (64) == want[k]; got << params[k]->getName (64) << ", "; }
@@ -175,7 +175,7 @@ int main (int argc, char** argv)
             inst->setPlayConfigDetails (0, 2, sr, 512);
             inst->prepareToPlay (sr, 512);
 
-            // everything on: GRIT, TALK, MOVE and SQUASH at full MANGLE, through a playing host at 140 BPM
+            // everything on: both oscillators, SUB, DRIVE, FILTER, SQUASH and the mod matrix, through a playing host at 140 BPM
             {
                 struct Head final : juce::AudioPlayHead
                 {
@@ -187,8 +187,13 @@ int main (int argc, char** argv)
                     }
                 } head;
                 inst->setPlayHead (&head);
-                for (auto* n : { "Grit On", "Talk On", "Move On", "Squash On" }) if (auto* p = find (*inst, n)) p->setValueNotifyingHost (1.0f);
-                if (auto* p = find (*inst, "Mangle")) p->setValueNotifyingHost (1.0f);
+                int found = 0;
+                for (auto* n : { "Osc A On", "Osc B On", "Sub On", "Drive On", "Filter On" })
+                    if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (1.0f); ++found; }
+                for (auto* n : { "Drive", "Squash", "Detune" })
+                    if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (1.0f); ++found; }
+                for (auto* n : { "LFO > Filter", "Env > Pitch", "Vel > Drive", "LFO > Position", "Wheel > Detune", "Osc A Unison", "Osc B Unison" })
+                    if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (0.9f); ++found; }
                 juce::AudioBuffer<float> buf (2, 512);
                 bool ok = true; float peak = 0.0f;
                 for (int k = 0; k < (int) (sr * 3) / 512; ++k)
@@ -198,26 +203,8 @@ int main (int argc, char** argv)
                     ok = ok && finite (buf); peak = std::max (peak, buf.getMagnitude (0, 512));
                     head.ppq += 512.0 / sr * (140.0 / 60.0);
                 }
-                CHECK (ok && peak > 0.05f && peak <= 1.0f, "every module on at full MANGLE in a playing host: finite, peak %.3f", peak);
-
-                // and the newer parts on top: GRIT BANDS, FILTER, GROWL and the mod matrix
-                if (auto* p = find (*inst, "Filter On")) p->setValueNotifyingHost (1.0f);
-                if (auto* p = find (*inst, "Grit Order")) p->setValueNotifyingHost (1.0f);   // Bands
-                if (auto* p = find (*inst, "Growl")) p->setValueNotifyingHost (0.8f);
-                for (auto* n : { "Move > Filter", "Env > Growl", "Vel > Shape", "Env > Pitch", "Move > Shape" })
-                    if (auto* p = find (*inst, n)) p->setValueNotifyingHost (0.85f);
-                int found = 0;
-                for (auto* n : { "Filter On", "Grit Order", "Growl", "Move > Filter", "Env > Growl", "Vel > Shape" }) if (find (*inst, n) != nullptr) ++found;
-                ok = true; peak = 0.0f;
-                for (int k = 0; k < (int) (sr * 3) / 512; ++k)
-                {
-                    juce::MidiBuffer midi; notesFor (midi, sr, k * 512, 512);
-                    buf.clear(); inst->processBlock (buf, midi);
-                    ok = ok && finite (buf); peak = std::max (peak, buf.getMagnitude (0, 512));
-                    head.ppq += 512.0 / sr * (140.0 / 60.0);
-                }
-                CHECK (found == 6 && ok && peak > 0.05f && peak <= 1.0f,
-                       "GRIT BANDS, FILTER, GROWL and the mod matrix on top of everything: finite, peak %.3f (%d of 6 controls found)", peak, found);
+                CHECK (found == 15 && ok && peak > 0.05f && peak <= 1.0f,
+                       "every part on, driven hard, in a playing host: finite, peak %.3f (%d of 15 controls found)", peak, found);
                 inst->setPlayHead (nullptr);
             }
 
@@ -273,81 +260,65 @@ int main (int argc, char** argv)
             }
             CHECK (maxDiff < 1.0e-3f && checked > 60, "save and reload restores every parameter (max diff %g, %d checked, %zu bytes)", maxDiff, checked, state.getSize());
 
-            // a set saved before UNISON, NOISE and MOVE 2 existed: those open at their defaults (off), and the filter type it saved stays put
+            // a set saved with the tearout TOXN (0.4): its old controls and PRINT are dropped, the 808 comes back, and it opens in FULL
             {
-                const char* added[] = { "Unison", "Detune", "Spread", "Noise", "Noise Color", "Move 2 Rate", "Move 2 Wave", "Move 2 > Filter" };
-                for (auto* nm : added) if (auto* q = find (*inst, nm)) q->setValueNotifyingHost (0.8f);
+                for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
                 pump (100);
                 juce::MemoryBlock s0; inst->getStateInformation (s0);
                 auto ws = unwrap (s0);
-                int dropped = 0;
                 if (auto* xml = ws.plugin.get())
                 {
+                    xml->removeAttribute ("uiView");
                     juce::Array<juce::XmlElement*> drop;
+                    for (auto* e : xml->getChildIterator())
+                        if (e->hasTagName ("PARAM") && (e->getStringAttribute ("id") == "sub_on" || e->getStringAttribute ("id") == "core_on")) drop.add (e);
+                    for (auto* e : drop) xml->removeChildElement (e, true);
                     for (auto* e : xml->getChildIterator())
                         if (e->hasTagName ("PARAM"))
                         {
                             const auto id = e->getStringAttribute ("id");
-                            if (id.startsWith ("uni_") || id.startsWith ("noise_") || id.startsWith ("move2")) drop.add (e);
-                            if (id == "filt_type") e->setAttribute ("value", 1.0);
+                            if (id == "sub_level") e->setAttribute ("value", 45.0);
+                            if (id == "drop_amt") e->setAttribute ("value", 19.0);
                         }
-                    for (auto* e : drop) { xml->removeChildElement (e, true); ++dropped; }
-                    auto s1 = rewrap (ws);
-                    inst->setStateInformation (s1.getData(), (int) s1.getSize());
-                    pump (100);
-                }
-                bool atDefault = true;
-                for (auto* nm : added)
-                    if (auto* q = find (*inst, nm)) atDefault = atDefault && std::abs (q->getValue() - q->getDefaultValue()) < 1.0e-4f;
-                    else atDefault = false;
-                auto* ft = find (*inst, "Filter Type");
-                CHECK (dropped >= 13 && atDefault, "an older set without the new controls opens with them off (%d dropped)", dropped);
-                CHECK (ft != nullptr && ft->getCurrentValueAsText() == "Band-pass", "an older set's filter type still loads as the same type (%s)",
-                       ft != nullptr ? ft->getCurrentValueAsText().toRawUTF8() : "?");
-            }
-
-            // a set saved before 0.4: BODY, the mod wheel, glide modes, the wavetable layer and the macros open at their defaults
-            {
-                const char* added[] = { "Body", "Wheel > Growl", "Wheel > Pitch", "Wheel > Env", "Glide Mode", "Glide Curve",
-                                        "Layer Type", "Wavetable", "Position", "Warp", "Macro 1", "Macro 4" };
-                for (auto* nm : added) if (auto* q = find (*inst, nm)) q->setValueNotifyingHost (0.7f);
-                pump (100);
-                juce::MemoryBlock s0; inst->getStateInformation (s0);
-                auto ws = unwrap (s0);
-                int dropped = 0, found = 0;
-                if (auto* xml = ws.plugin.get())
-                {
-                    juce::Array<juce::XmlElement*> drop;
-                    for (auto* e : xml->getChildIterator())
+                    for (auto* id : { "grit_on", "mangle", "growl", "talk_on", "move_on", "print_on", "wt_table", "mid_on" })
                     {
-                        const auto id = e->getStringAttribute ("id");
-                        if ((e->hasTagName ("PARAM") && (id == "body" || id.startsWith ("wheel_") || id.startsWith ("glide_") || id == "mid_type"
-                                                         || id.startsWith ("wt_") || id.startsWith ("macro")))
-                            || e->hasTagName ("MACROS") || e->hasTagName ("WAVETABLE"))
-                            drop.add (e);
+                        auto* e = xml->createNewChildElement ("PARAM");
+                        e->setAttribute ("id", id); e->setAttribute ("value", 1.0);
                     }
-                    for (auto* e : drop) { xml->removeChildElement (e, true); ++dropped; }
+                    const int n = 48000;
+                    juce::MemoryBlock mb ((size_t) n * sizeof (juce::int16));
+                    auto* d = static_cast<juce::int16*> (mb.getData());
+                    for (int i = 0; i < n; ++i) d[i] = (juce::int16) (20000.0 * std::sin (2.0 * 3.14159265 * 65.4 * i / 48000.0));
+                    auto* pt = xml->createNewChildElement ("PRINT");
+                    pt->setAttribute ("rate", 48000.0); pt->setAttribute ("layers", 2); pt->setAttribute ("data", mb.toBase64Encoding());
                     auto s1 = rewrap (ws);
                     inst->setStateInformation (s1.getData(), (int) s1.getSize());
                     pump (100);
                 }
-                bool atDefault = true;
-                for (auto* nm : added)
-                    if (auto* q = find (*inst, nm)) { ++found; atDefault = atDefault && std::abs (q->getValue() - q->getDefaultValue()) < 1.0e-4f; }
-                    else atDefault = false;
-                CHECK (dropped >= 20 && found == (int) std::size (added) && atDefault,
-                       "a set from before 0.4 opens with BODY, the WHEEL row, glide, wavetable and macros at their defaults (%d dropped)", dropped);
+                auto* core = find (*inst, "808 On");
+                auto* sub = find (*inst, "Sub On");
+                auto* drop = find (*inst, "Drop");
+                CHECK (core != nullptr && core->getValue() > 0.5f && sub != nullptr && sub->getValue() > 0.5f
+                           && drop != nullptr && drop->getCurrentValueAsText().contains ("19"),
+                       "an old set keeps its 808, its DROP (%s) and its sub", drop != nullptr ? drop->getCurrentValueAsText().toRawUTF8() : "?");
+                bool ok = true;
+                const float pk = play (*inst, sr, 512, 1.5, true, &ok);
+                CHECK (ok && pk > 0.05f && pk <= 1.0f, "an old set plays (peak %.3f)", pk);
                 juce::MemoryBlock s2; inst->getStateInformation (s2);
                 auto w2 = unwrap (s2);
-                auto* mx = w2.plugin != nullptr ? w2.plugin->getChildByName ("MACROS") : nullptr;
-                CHECK (mx != nullptr && mx->getNumChildElements() == 9, "an older set gets the ready-made macros (%d knobs on them)",
-                       mx != nullptr ? mx->getNumChildElements() : -1);
-            }
-
-            // your macros and your own wavetable are saved with the set, and the table plays
-            {
+                bool oldGone = w2.plugin != nullptr && w2.plugin->getChildByName ("PRINT") == nullptr;
+                if (w2.plugin != nullptr)
+                    for (auto* e : w2.plugin->getChildIterator())
+                        if (e->hasTagName ("PARAM") && (e->getStringAttribute ("id") == "grit_on" || e->getStringAttribute ("id") == "print_on")) oldGone = false;
+                CHECK (oldGone, "the old tearout controls and PRINT aren't saved again");
+                CHECK (w2.plugin != nullptr && w2.plugin->getStringAttribute ("uiView") == "full", "an old set opens in FULL (%s)",
+                       w2.plugin != nullptr ? w2.plugin->getStringAttribute ("uiView").toRawUTF8() : "?");
                 for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
                 pump (100);
+            }
+
+            // your macros and your own wavetable are saved with the set, and the table plays on OSC A
+            {
                 juce::MemoryBlock s0; inst->getStateInformation (s0);
                 auto ws = unwrap (s0);
                 if (auto* xml = ws.plugin.get())
@@ -374,20 +345,21 @@ int main (int argc, char** argv)
                         if (e->hasTagName ("PARAM"))
                         {
                             const auto id = e->getStringAttribute ("id");
-                            if (id == "mid_on" || id == "mid_type") e->setAttribute ("value", 1.0);
-                            if (id == "wt_table") e->setAttribute ("value", 6.0);
-                            if (id == "wt_pos") e->setAttribute ("value", 60.0);
+                            if (id == "oa_on") e->setAttribute ("value", 1.0);
+                            if (id == "core_on" || id == "oa_type") e->setAttribute ("value", 0.0);
+                            if (id == "oa_table") e->setAttribute ("value", 9.0);
+                            if (id == "oa_pos") e->setAttribute ("value", 60.0);
                         }
                     auto s1 = rewrap (ws);
                     inst->setStateInformation (s1.getData(), (int) s1.getSize());
                     pump (100);
                 }
-                auto* tb = find (*inst, "Wavetable");
+                auto* tb = find (*inst, "Osc A Table");
                 CHECK (tb != nullptr && tb->getCurrentValueAsText() == "Yours", "a set with your own wavetable opens on it (%s)",
                        tb != nullptr ? tb->getCurrentValueAsText().toRawUTF8() : "?");
                 bool ok = true;
                 const float pk = play (*inst, sr, 512, 1.0, true, &ok);
-                CHECK (ok && pk > 0.05f, "your wavetable plays after reload (peak %.3f)", pk);
+                CHECK (ok && pk > 0.05f, "your wavetable plays on OSC A after reload, with the 808 off (peak %.3f)", pk);
                 juce::MemoryBlock s2; inst->getStateInformation (s2);
                 auto w2 = unwrap (s2);
                 auto* mx = w2.plugin != nullptr ? w2.plugin->getChildByName ("MACROS") : nullptr;
@@ -402,7 +374,7 @@ int main (int argc, char** argv)
                 pump (100);
             }
 
-            // the look (color and analyzer) and a print are kept with the session
+            // the look (color, analyzer, keyboard and SIMPLE or FULL) and your MIDI learn are kept with the session
             for (auto* p : params) p->setValueNotifyingHost (p->getDefaultValue());
             pump (100);
             {
@@ -415,60 +387,41 @@ int main (int argc, char** argv)
                     xml->setAttribute ("uiTheme", 2);
                     xml->setAttribute ("uiAnalyzer", 3);
                     xml->setAttribute ("uiKeys", 1);
-                    // a print: one second of a falling 110 Hz sine, recorded at MIDI 36
-                    const int n = 48000;
-                    juce::MemoryBlock mb ((size_t) n * sizeof (juce::int16));
-                    auto* d = static_cast<juce::int16*> (mb.getData());
-                    for (int i = 0; i < n; ++i)
-                        d[i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) (20000.0 * std::sin (2.0 * 3.14159265 * 65.4 * i / 48000.0) * std::exp (-i / 30000.0)));
-                    auto* pt = xml->createNewChildElement ("PRINT");
-                    pt->setAttribute ("rate", 48000.0);
-                    pt->setAttribute ("layers", 2);
-                    pt->setAttribute ("data", mb.toBase64Encoding());
-                    for (auto* e : xml->getChildIterator())
-                        if (e->hasTagName ("PARAM") && e->getStringAttribute ("id") == "print_on") e->setAttribute ("value", 1.0);
+                    xml->setAttribute ("uiView", "simple");
                     auto s1 = rewrap (ws);
                     inst->setStateInformation (s1.getData(), (int) s1.getSize());
                     pump (100);
-                    auto* playPrint = find (*inst, "Play Print");
-                    CHECK (playPrint != nullptr && playPrint->getValue() > 0.5f, "PLAY PRINT comes back on");
-                    bool ok = true;
-                    const float pk = play (*inst, sr, 512, 1.5, true, &ok);
-                    CHECK (ok && pk > 0.05f, "a saved print plays from MIDI after reload (peak %.3f)", pk);
 
                     juce::MemoryBlock s2; inst->getStateInformation (s2);
                     auto wb = unwrap (s2);
                     auto* back = wb.plugin.get();
                     CHECK (back != nullptr && back->getIntAttribute ("uiTheme") == 2 && back->getIntAttribute ("uiAnalyzer") == 3
-                               && back->getIntAttribute ("uiKeys") == 1,
-                           "the color theme, analyzer style and keyboard are saved with the session");
-                    auto* bp = back != nullptr ? back->getChildByName ("PRINT") : nullptr;
-                    CHECK (bp != nullptr && bp->getIntAttribute ("layers") == 2 && bp->getStringAttribute ("data").length() > 1000,
-                           "the print is saved with the session (%d layers)", bp != nullptr ? bp->getIntAttribute ("layers") : 0);
+                               && back->getIntAttribute ("uiKeys") == 1 && back->getStringAttribute ("uiView") == "simple",
+                           "the color theme, analyzer style, keyboard and SIMPLE view are saved with the session");
 
                     // MIDI learn: a map saved in the set comes back, and its CC moves the parameter
                     for (auto* e : back->getChildIterator())
                         if (e->hasTagName ("MIDIMAP")) { back->removeChildElement (e, true); break; }
                     auto* mm = back->createNewChildElement ("MIDIMAP");
                     auto* cc = mm->createNewChildElement ("CC");
-                    cc->setAttribute ("channel", 1); cc->setAttribute ("cc", 21); cc->setAttribute ("param", "mangle");
+                    cc->setAttribute ("channel", 1); cc->setAttribute ("cc", 21); cc->setAttribute ("param", "drv_amt");
                     auto s3 = rewrap (wb);
                     inst->setStateInformation (s3.getData(), (int) s3.getSize());
                     pump (50);
-                    auto* mangle = find (*inst, "Mangle");
+                    auto* drive = find (*inst, "Drive");
                     {
                         juce::AudioBuffer<float> buf (2, 512); buf.clear();
                         juce::MidiBuffer midi; midi.addEvent (juce::MidiMessage::controllerEvent (1, 21, 127), 0);
                         inst->processBlock (buf, midi);
                     }
                     pump (50);
-                    CHECK (mangle != nullptr && mangle->getValue() > 0.99f, "a MIDI-learned CC saved with the set moves its knob after reload (Mangle at %.2f)",
-                           mangle != nullptr ? mangle->getValue() : -1.0f);
+                    CHECK (drive != nullptr && drive->getValue() > 0.99f, "a MIDI-learned CC saved with the set moves its knob after reload (Drive at %.2f)",
+                           drive != nullptr ? drive->getValue() : -1.0f);
                     juce::MemoryBlock s4; inst->getStateInformation (s4);
                     auto w4 = unwrap (s4);
                     auto* m4 = w4.plugin != nullptr ? w4.plugin->getChildByName ("MIDIMAP") : nullptr;
                     auto* c4 = m4 != nullptr ? m4->getChildByName ("CC") : nullptr;
-                    CHECK (c4 != nullptr && c4->getIntAttribute ("cc") == 21 && c4->getStringAttribute ("param") == "mangle", "the MIDI learn map is saved with the set again");
+                    CHECK (c4 != nullptr && c4->getIntAttribute ("cc") == 21 && c4->getStringAttribute ("param") == "drv_amt", "the MIDI learn map is saved with the set again");
                     {
                         juce::AudioBuffer<float> buf (2, 512); buf.clear();
                         juce::MidiBuffer midi; midi.addEvent (juce::MidiMessage::controllerEvent (1, 21, 0), 0);
@@ -480,7 +433,7 @@ int main (int argc, char** argv)
 
             // editor opens with the saved look, resizes and closes
             std::unique_ptr<juce::AudioProcessorEditor> ed (inst->createEditorIfNeeded());
-            CHECK (ed != nullptr && ed->getWidth() == 1000 && ed->getHeight() == 792, "editor opens with the keyboard dropped down (%d x %d)",
+            CHECK (ed != nullptr && ed->getWidth() == 1000 && ed->getHeight() == 855 + 92, "editor opens with the keyboard dropped down (%d x %d)",
                    ed ? ed->getWidth() : 0, ed ? ed->getHeight() : 0);
             if (ed)
             {

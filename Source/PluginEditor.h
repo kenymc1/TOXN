@@ -8,8 +8,9 @@
 #include "gui/Keys.h"
 #include "gui/AboutSplash.h"
 #include "gui/DragOut.h"
+#include "gui/Views.h"
 
-/** TOXN's window. Everything sits on a 1000 x 700 board that scales with the window. */
+/** TOXN's window. Everything sits on a 1000 x 855 board that scales with the window. SIMPLE and FULL share the top and the PLAY row. */
 class ToxnAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -18,7 +19,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int designW = 1000, designH = 700;
+    static constexpr int designW = 1000, designH = 855;
 
     /** For the tests and the preview tool. */
     void selectModule (int m);
@@ -28,6 +29,9 @@ public:
     void setKeysShown (bool show);
     /** Opens MACROS over the module editor, or puts the module back. */
     void setMacrosShown (bool show);
+    /** SIMPLE or FULL. It is saved with the session. */
+    void setSimple (bool simple);
+    bool isSimple() const { return simpleShown; }
 
 private:
     class Board final : public juce::Component
@@ -68,7 +72,11 @@ private:
     toxn::ui::Knob glide, bend, output;
     toxn::ui::PresetBar presetBar;
     toxn::ui::TopDisplay display;
-    toxn::ui::TalkPad talkPad;
+    toxn::ui::NotePanel notePanel;
+    toxn::ui::ViewBar viewBar;
+    toxn::ui::SoundRow soundRow;
+    toxn::ui::SimpleKnobs simpleKnobs;
+    toxn::ui::MasterPanel masterTall;
     toxn::ui::ChainTiles tiles;
     std::array<std::unique_ptr<toxn::ui::ModuleEditor>, toxn::kNumModules> editors;
     toxn::ui::MacroPanel macroPanel;
@@ -76,7 +84,9 @@ private:
     bool macrosShown = false;
     toxn::ui::MasterPanel master;
     toxn::ui::CorePanel core;
-    toxn::ui::MoveLane lane;
+    toxn::ui::ModStrip modStrip;
+    toxn::ui::PlayRow playRow;
+    bool simpleShown = false;
     ThemePicker themePicker { *this };
     toxn::ui::KeysToggle keysToggle;
     toxn::ui::KeyTray keyTray;

@@ -52,7 +52,34 @@ std::vector<float> makeFactory (int table, int frames)
         float* w = raw.data() + (size_t) f * N;
         switch (table)
         {
-            case 0:   // GRIND: a sine that turns into a ripping hard-sync sweep
+            case 0:   // WARM SAW: a soft, round wave that opens up into a full saw
+            {
+                const double roll = 1.0 + 80.0 * t * t;
+                std::vector<float> amps (700);
+                for (size_t h = 1; h < amps.size(); ++h)
+                    amps[h] = (float) (std::exp (-((double) h - 1.0) / roll) / (double) h);
+                waveFromHarmonics (amps, w);
+                break;
+            }
+            case 1:   // HOLLOW: odd harmonics only, from a round sine-like wave to a hollow square
+            {
+                const double roll = 1.0 + 60.0 * t * t;
+                std::vector<float> amps (700);
+                for (size_t h = 1; h < amps.size(); h += 2)
+                    amps[h] = (float) (std::exp (-((double) h - 1.0) / roll) / (double) h);
+                waveFromHarmonics (amps, w);
+                break;
+            }
+            case 2:   // ORGAN: drawbar-style stacks, from a soft fundamental to a full, buzzy organ
+            {
+                static const int harm[] = { 1, 2, 3, 4, 6, 8, 10, 12 };
+                static const double lo[] = { 1.0, 0.45, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0 }, hi[] = { 1.0, 0.8, 0.65, 0.55, 0.45, 0.35, 0.25, 0.18 };
+                std::vector<float> amps (16);
+                for (int k = 0; k < 8; ++k) amps[(size_t) harm[k]] = (float) (lo[k] + (hi[k] - lo[k]) * t);
+                waveFromHarmonics (amps, w);
+                break;
+            }
+            case 5:   // GRIND: a sine that turns into a ripping hard-sync sweep
             {
                 const double r = 1.0 + 7.0 * std::pow (t, 1.3);
                 for (int i = 0; i < N; ++i)
@@ -62,7 +89,7 @@ std::vector<float> makeFactory (int table, int frames)
                 }
                 break;
             }
-            case 1:   // VOCAL: two formants walking A > E > I > O > U, on a voice-like stack of harmonics
+            case 6:   // VOCAL: two formants walking A > E > I > O > U, on a voice-like stack of harmonics
             {
                 static const double f1[] = { 730, 530, 270, 570, 300 }, f2[] = { 1090, 1840, 2290, 840, 870 };
                 const double v = t * 4.0;
@@ -80,13 +107,13 @@ std::vector<float> makeFactory (int table, int frames)
                 waveFromHarmonics (amps, w);
                 break;
             }
-            case 2:   // FOLD: a sine folded over on itself, harder and harder, leaning off centre for even harmonics
+            case 7:   // FOLD: a sine folded over on itself, harder and harder, leaning off centre for even harmonics
             {
                 const double g = 1.0 + 9.0 * t, b = 0.6 * t;
                 for (int i = 0; i < N; ++i) w[i] = (float) std::sin (g * std::sin (twoPi * i / N) + b);
                 break;
             }
-            case 3:   // PULSE: a square that narrows to a thin, buzzing pulse
+            case 4:   // PULSE: a square that narrows to a thin, buzzing pulse
             {
                 const double pw = 0.5 - 0.46 * t;
                 for (int i = 0; i < N; ++i)
@@ -96,7 +123,7 @@ std::vector<float> makeFactory (int table, int frames)
                 }
                 break;
             }
-            case 4:   // METAL: the wave rung against a rising harmonic, for clangy, robotic tones
+            case 8:   // METAL: the wave rung against a rising harmonic, for clangy, robotic tones
             {
                 const double k = 1.0 + 14.0 * t;
                 const int k0 = (int) k;
@@ -108,7 +135,7 @@ std::vector<float> makeFactory (int table, int frames)
                 }
                 break;
             }
-            default:  // RESO SAW: a resonant peak sweeping up a saw
+            default:  // 3, RESO SAW: a resonant peak sweeping up a saw
             {
                 const double c = 2.0 * std::pow (2.0, t * 5.0);
                 std::vector<float> amps (600);
@@ -200,7 +227,7 @@ const std::vector<std::shared_ptr<const Wavetable>>& factoryWavetables()
 {
     static const std::vector<std::shared_ptr<const Wavetable>> tables = []
     {
-        static const char* names[kNumFactoryTables] = { "Grind", "Vocal", "Fold", "Pulse", "Metal", "Reso Saw" };
+        static const char* names[kNumFactoryTables] = { "Warm Saw", "Hollow", "Organ", "Reso Saw", "Pulse", "Grind", "Vocal", "Fold", "Metal" };
         std::vector<std::shared_ptr<const Wavetable>> v;
         for (int k = 0; k < kNumFactoryTables; ++k) v.push_back (makeWavetable (makeFactory (k, 32), 32, names[k]));
         return v;

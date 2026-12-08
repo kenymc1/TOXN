@@ -81,7 +81,7 @@ juce::String TopDisplay::getTooltip()
     switch (mode)
     {
         case heat:      return "HEAT: your bass across the frequency range, low on the left, high on the right. Pick another look with the pills at the top right.";
-        case prism:     return "PRISM: the grey line is the clean 808 before any mangling, the bright fill is what comes out of the chain.";
+        case prism:     return "PRISM: the grey line is the clean 808 before DRIVE and FILTER, the bright fill is what comes out of the chain.";
         case waterfall: return "WATERFALL: the last few seconds of sound scrolling to the left, low notes at the bottom, high at the top.";
         default:        return "WAVE: each new note draws one hit of the 808 after the whole chain, with the pitch drop as a dashed line. "
                                "Pick HEAT, PRISM or WATERFALL with the pills at the top right.";
@@ -121,7 +121,7 @@ void TopDisplay::captureHit()
         colsDone = 0; samplesInCol = 0;
         const double sr = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0;
         samplesPerCol = std::max (1, (int) std::lround (sr * waveSeconds / waveCols));
-        hitDrop = proc.getPlain ("print_on") > 0.5f ? 0.0f : proc.getPlain ("drop_amt");
+        hitDrop = proc.getPlain ("drop_amt");
         hitDropMs = proc.getPlain ("drop_time");
     }
     if (! haveHit || colsDone >= waveCols) return;
@@ -461,107 +461,4 @@ void TopDisplay::paintWaterfall (juce::Graphics& g)
     text (g, x0, ay + ah + 1.5f, "the last 4 seconds", labelCol, 7.0f, W::medium);
 }
 
-//==============================================================================
-TalkPad::TalkPad (ToxnAudioProcessor& p)
-    : proc (p), vowel (p.apvts.getParameter ("talk_vowel")), size (p.apvts.getParameter ("talk_size"))
-{
-    setTooltip ("TALK PAD: drag across to pick the vowel (A, E, I, O, U), up for a smaller mouth, down for a bigger one. "
-                "The dot follows the vowel as MOVE sweeps it. Dragging here turns TALK on.");
-    setMouseCursor (juce::MouseCursor::CrosshairCursor);
-}
-
-TalkPad::~TalkPad()
-{
-    if (dragging) { vowel->endChangeGesture(); size->endChangeGesture(); proc.endBulkEdit(); }
-}
-
-juce::Rectangle<float> TalkPad::padArea() const { return { 722.0f, 138.0f, 248.0f, 86.0f }; }
-
-void TalkPad::setFrom (juce::Point<float> pos)
-{
-    const auto a = padArea().reduced (14.0f, 8.0f);
-    const float vx = juce::jlimit (0.0f, 1.0f, (pos.x - a.getX()) / a.getWidth());
-    const float vy = juce::jlimit (0.0f, 1.0f, (pos.y - a.getY()) / a.getHeight());
-    vowel->setValueNotifyingHost (vowel->convertTo0to1 (vx * 100.0f));
-    size->setValueNotifyingHost (size->convertTo0to1 (12.0f - 24.0f * vy));
-}
-
-void TalkPad::mouseDown (const juce::MouseEvent& e)
-{
-    if (e.mods.isPopupMenu()) { showMidiMenu (*this, "talk_vowel"); return; }   // the vowel, left to right, is the one to play
-    proc.beginBulkEdit();   // switching TALK on and the drag are one undo step
-    if (proc.getPlain ("talk_on") < 0.5f) proc.setParamPlain ("talk_on", 1.0f);
-    dragging = true;
-    vowel->beginChangeGesture(); size->beginChangeGesture();
-    setFrom (e.position + getPosition().toFloat());
-}
-
-void TalkPad::mouseDrag (const juce::MouseEvent& e) { if (dragging) setFrom (e.position + getPosition().toFloat()); }
-
-void TalkPad::mouseUp (const juce::MouseEvent&)
-{
-    if (! dragging) return;
-    dragging = false;
-    vowel->endChangeGesture(); size->endChangeGesture();
-    proc.endBulkEdit();
-}
-
-void TalkPad::update()
-{
-    const auto a = padArea().reduced (14.0f, 8.0f);
-    const float v = proc.getEngine().vowelNow.load();
-    const float sz = proc.getPlain ("talk_size");
-    const juce::Point<float> pt (a.getX() + a.getWidth() * v, a.getY() + a.getHeight() * (12.0f - sz) / 24.0f);
-    trail[(size_t) trailHead] = pt;
-    trailHead = (trailHead + 1) % (int) trail.size();
-    trailCount = std::min (trailCount + 1, (int) trail.size());
-    repaint();
-}
-
-void TalkPad::paint (juce::Graphics& g)
-{
-    g.addTransform (juce::AffineTransform::translation ((float) -getX(), (float) -getY()));
-    const auto& t = themeOf (*this);
-    const bool on = proc.getPlain ("talk_on") > 0.5f;
-    drawPanel (g, { (float) getX(), (float) getY(), (float) getWidth(), (float) getHeight() }, boxFill, col::edge, 6.0f);
-    text (g, 722.0f, 121.0f, "TALK PAD", on ? t.acc : col::muted, 8.5f, W::bold, -1, 1.2f);
-    text (g, 970.0f, 121.5f, on ? "drag to make it speak" : "drag to switch TALK on", col::muted, 7.5f, W::medium, 1);
-
-    const auto pad = padArea();
-    drawPanel (g, pad, col::well, rgb (36, 36, 44), 4.0f);
-    g.setColour (rgb (28, 28, 34));
-    for (int i = 1; i < 4; ++i) g.fillRect (pad.getX() + pad.getWidth() * (float) i / 4.0f, pad.getY() + 2.0f, 1.0f, pad.getHeight() - 4.0f);
-    for (int i = 1; i < 4; ++i) g.fillRect (pad.getX() + 2.0f, pad.getY() + pad.getHeight() * (float) i / 4.0f, pad.getWidth() - 4.0f, 1.0f);
-
-    const auto a = pad.reduced (14.0f, 8.0f);
-    const float vNow = proc.getEngine().vowelNow.load();
-    static const char* vw[] = { "A", "E", "I", "O", "U" };
-    for (int i = 0; i < 5; ++i)
-    {
-        const bool near = on && std::abs (vNow - (float) i * 0.25f) < 0.125f;
-        text (g, a.getX() + a.getWidth() * (float) i * 0.25f, pad.getBottom() - 20.0f, vw[i],
-              near ? t.hi : rgb (96, 96, 110), 12.0f, W::displayBlack, 0);
-    }
-    text (g, pad.getX() + 5.0f, pad.getY() + 3.0f, "SMALL", rgb (78, 78, 90), 6.5f, W::bold);
-    text (g, pad.getX() + 5.0f, pad.getBottom() - 30.0f, "BIG", rgb (78, 78, 90), 6.5f, W::bold);
-
-    if (trailCount < 2) return;
-    const auto acc = on ? t.acc : rgb (90, 90, 102);
-    const int n = trailCount;
-    for (int k = 1; k < n; ++k)
-    {
-        const auto p0 = trail[(size_t) ((trailHead - n + k - 1 + (int) trail.size() * 2) % (int) trail.size())];
-        const auto p1 = trail[(size_t) ((trailHead - n + k + (int) trail.size() * 2) % (int) trail.size())];
-        g.setColour (acc.withAlpha (0.12f + 0.75f * (float) k / (float) n));
-        g.drawLine ({ p0, p1 }, 2.0f);
-    }
-    const auto hp = trail[(size_t) ((trailHead - 1 + (int) trail.size()) % (int) trail.size())];
-    if (on)
-    {
-        g.setColour (acc.withAlpha (0.18f)); g.fillEllipse (hp.x - 10.0f, hp.y - 10.0f, 20.0f, 20.0f);
-        g.setColour (acc.withAlpha (0.35f)); g.fillEllipse (hp.x - 7.0f, hp.y - 7.0f, 14.0f, 14.0f);
-    }
-    g.setColour (on ? t.hi : rgb (120, 120, 132)); g.fillEllipse (hp.x - 5.0f, hp.y - 5.0f, 10.0f, 10.0f);
-    g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.4f)); g.drawEllipse (hp.x - 5.0f, hp.y - 5.0f, 10.0f, 10.0f, 1.0f);
-}
 } // namespace toxn::ui

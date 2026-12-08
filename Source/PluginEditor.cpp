@@ -12,9 +12,13 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       voice (p.apvts, "voice_mode", { "MONO", "POLY" }),
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
-      presetBar (p), display (p), talkPad (p),
+      presetBar (p), display (p), notePanel (p),
+      viewBar (p, [this] (bool simple) { setSimple (simple); }),
+      soundRow (p), simpleKnobs (p), masterTall (p, true),
       tiles (p, [this] (int m) { setMacrosShown (false); selectModule (m); }),
-      macroPanel (p), master (p), core (p), lane (p), keyTray (p.keyboardState), dragOut (p)
+      macroPanel (p), master (p, false), core (p),
+      modStrip (p, [this] { setSimple (false); setMacrosShown (false); selected = -1; selectModule (kMod); }),
+      playRow (p), keyTray (p.keyboardState), dragOut (p)
 {
     seenLearn = p.learnCount();
     lnf.setTheme (p.getTheme());
@@ -26,16 +30,20 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     {
         editors[(size_t) m] = makeModuleEditor (p, m);
         board.addChildComponent (*editors[(size_t) m]);
-        editors[(size_t) m]->setBounds (16, 304, 684, 216);
+        editors[(size_t) m]->shiftY = 38.0f;   // drawn for y 304 on the old board, shown at 342
+        editors[(size_t) m]->setBounds (16, 342, 684, 218);
     }
     board.addChildComponent (macroPanel);
-    macroPanel.setBounds (16, 304, 684, 216);
+    macroPanel.shiftY = 38.0f;
+    macroPanel.setBounds (16, 342, 684, 218);
     toxn::ui::styleChip (macrosButton, 8.0f);
     macrosButton.setTooltip ("MACROS: four knobs that each turn up to eight others at once. Right-click any knob to put it on a macro.");
     macrosButton.onClick = [this] { setMacrosShown (! macrosShown); };
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &talkPad,
-                                                                         &tiles, &master, &core, &lane, &themePicker, &keysToggle, &dragOut, &macrosButton })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &notePanel,
+                                                                         &viewBar, &playRow, &themePicker, &keysToggle, &dragOut, &macrosButton })
         board.addAndMakeVisible (c);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &simpleKnobs, &masterTall, &tiles, &master, &core, &modStrip })
+        board.addChildComponent (c);
     keyTray.setLookAndFeel (&lnf);
     addChildComponent (keyTray);
     keysToggle.onClick = [this] { setKeysShown (! keysShown); };
@@ -56,14 +64,24 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     presetBar.setBounds (16, 82, 968, 24);
     macrosButton.setBounds (790, 82, 70, 24);
     display.setBounds (16, 114, 684, 118);
-    talkPad.setBounds (708, 114, 276, 118);
-    tiles.setBounds (16, 240, 968, 56);
-    master.setBounds (708, 304, 276, 216);
-    core.setBounds (16, 528, 432, 100);
-    lane.setBounds (456, 528, 528, 100);
-    themePicker.setBounds (880, 664, 104, 24);
-    keysToggle.setBounds (18, 664, 72, 24);
-    dragOut.setBounds (808, 636, 176, 24);   // the info bar stops short of it
+    notePanel.setBounds (708, 114, 276, 118);
+    viewBar.setBounds (16, 242, 968, 26);
+    // SIMPLE
+    soundRow.setBounds (16, 276, 968, 80);
+    simpleKnobs.setBounds (16, 364, 684, 307);
+    masterTall.setBounds (708, 364, 276, 307);
+    // FULL: the tiles, the module editors and 808 CORE were drawn for the old board, so they are shifted down it
+    tiles.shiftY = 36.0f;
+    tiles.setBounds (16, 276, 968, 58);
+    master.setBounds (708, 342, 276, 218);
+    core.shiftY = 41.0f;
+    core.setBounds (16, 569, 432, 100);
+    modStrip.setBounds (455, 568, 529, 103);
+    // both
+    playRow.setBounds (16, 679, 968, 104);
+    dragOut.setBounds (808, 791, 176, 24);   // the info bar stops short of it
+    keysToggle.setBounds (18, 823, 72, 24);
+    themePicker.setBounds (880, 823, 104, 24);
 
     // the TOXN logo opens About: the version, and how to use TOXN with a MIDI controller (in the current theme's colours)
     logoHotspot.setTooltip ("About TOXN: the version, and how to use TOXN with a MIDI controller.");
@@ -75,6 +93,8 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     board.addChildComponent (*about);
 
     selectModule (p.getSelectedModule());
+    simpleShown = ! p.isSimpleView();   // so the call below always lays out
+    setSimple (p.isSimpleView());
 
     setResizable (true, true);
     keysShown = ! p.getShowKeys();   // so the call below always lays out
@@ -123,17 +143,32 @@ void ToxnAudioProcessorEditor::selectModule (int m)
     if (m == selected) return;
     selected = m;
     proc.setSelectedModule (m);
-    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == m && ! macrosShown);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (! simpleShown && i == m && ! macrosShown);
     tiles.setSelected (m);
+}
+
+void ToxnAudioProcessorEditor::setSimple (bool simple)
+{
+    if (simple == simpleShown) return;
+    simpleShown = simple;
+    if (proc.isSimpleView() != simple) proc.setSimpleView (simple);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &simpleKnobs, &masterTall }) c->setVisible (simple);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tiles, &master, &core, &modStrip }) c->setVisible (! simple);
+    macroPanel.setVisible (! simple && macrosShown);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (! simple && i == selected && ! macrosShown);
+    if (simple && macrosShown) setMacrosShown (false);
+    viewBar.update();
+    board.repaint();
 }
 
 void ToxnAudioProcessorEditor::setMacrosShown (bool show)
 {
     if (show == macrosShown) return;
     macrosShown = show;
+    if (show && simpleShown) setSimple (false);
     macroPanel.update();
     macroPanel.setVisible (show);
-    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (i == selected && ! show);
+    for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (! simpleShown && i == selected && ! show);
     macrosButton.setToggleState (show, juce::dontSendNotification);
 }
 
@@ -166,16 +201,28 @@ void ToxnAudioProcessorEditor::timerCallback()
     if (proc.getAnalyzer() != display.getMode()) display.setMode (proc.getAnalyzer());
     if (proc.getSelectedModule() != selected) selectModule (proc.getSelectedModule());
     if (proc.getShowKeys() != keysShown) setKeysShown (proc.getShowKeys());
+    if (proc.isSimpleView() != simpleShown) setSimple (proc.isSimpleView());
 
     presetBar.refresh();
     display.update();
-    talkPad.update();
-    tiles.update();
-    master.update();
-    lane.update();
+    notePanel.update();
+    viewBar.update();
+    playRow.update();
     dragOut.update();
-    if (macrosShown) macroPanel.update();
-    else if (auto& ed = editors[(size_t) selected]) ed->tick();
+    if (simpleShown)
+    {
+        soundRow.update();
+        simpleKnobs.update();
+        masterTall.update();
+    }
+    else
+    {
+        tiles.update();
+        master.update();
+        modStrip.update();
+        if (macrosShown) macroPanel.update();
+        else if (auto& ed = editors[(size_t) selected]) ed->tick();
+    }
 
     auto& e = proc.getEngine();
     const juce::String t1 = juce::String (e.bpm.load(), 1);
@@ -192,12 +239,13 @@ void ToxnAudioProcessorEditor::timerCallback()
     else
         i = hoverText();
     if (i.isEmpty())
-        i = "Play TOXN from a MIDI clip. PRINT bounces the sound into a new layer so you can mangle it again. Right-click any control to MIDI learn it.";
+        i = simpleShown ? "SIMPLE: each big knob moves several settings at once. Tap FULL to fine tune, nothing you set here is lost."
+                        : "Play TOXN from a MIDI clip. Overlap notes and it glides. Right-click any control to MIDI learn it.";
     if (t1 != tempoText || sync != tempoSync || i != info)
     {
         tempoText = t1; tempoSync = sync; info = i;
         board.repaint (juce::Rectangle<int> (630, 4, 114, 56));
-        board.repaint (juce::Rectangle<int> (16, 636, 786, 24));
+        board.repaint (juce::Rectangle<int> (16, 791, 786, 24));
     }
 }
 
@@ -261,7 +309,7 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
         d.addQuadrilateral (tx + 90.0f, 40.5f, tx + 93.5f, 44.0f, tx + 90.0f, 47.5f, tx + 86.5f, 44.0f);
         g.setColour (t.acc); g.fillPath (d);
     }
-    text (g, tx + 1.0f, 52.0f, "+ TEAROUT ENGINE", t.acc, 13.0f, W::bold, -1, 2.4f);
+    text (g, tx + 1.0f, 52.0f, "+ TWO OSCILLATORS", t.acc, 13.0f, W::bold, -1, 2.4f);
 
     // voice switch
     drawPanel (g, { 470.0f, 22.0f, 150.0f, 34.0f }, rgb (22, 22, 28), col::edge2, 6.0f);
@@ -283,17 +331,17 @@ void ToxnAudioProcessorEditor::paintBoard (juce::Graphics& g)
 
     // info bar
     {
-        const juce::Rectangle<float> r (16.0f, 636.0f, 786.0f, 24.0f);
+        const juce::Rectangle<float> r (16.0f, 791.0f, 786.0f, 24.0f);
         g.setColour (rgb (26, 26, 30));
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (t.acc);
-        g.fillEllipse (28.0f, 645.0f, 6.0f, 6.0f);
+        g.fillEllipse (28.0f, 800.0f, 6.0f, 6.0f);
         g.setColour (rgb (190, 190, 200));
         g.setFont (LnF::inter (W::regular, 9.0f));
         g.drawFittedText (info, r.withTrimmedLeft (26.0f).withTrimmedRight (12.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
     }
 
-    paintCompanyLogo (g, 500.0f, 680.0f);
+    paintCompanyLogo (g, 500.0f, 835.0f);
 }
 
 /** The McEastlandAudio logo (style C) centred on (cx, cy), its level bars in the theme's colour. The footer and About use it. */
@@ -335,7 +383,7 @@ mcea::AboutInfo ToxnAudioProcessorEditor::makeAboutInfo()
     const auto& t = lnf.theme();
     mcea::AboutInfo i;
     i.name = "TOXN";
-    i.tagline = "808 bass synth + tearout engine";
+    i.tagline = "808 and bass synth, two oscillators";
     i.version = JucePlugin_VersionString;
     // the logo as it sits at the top left (the word and its torn wave), centred in the card
     i.drawLogo = [this] (juce::Graphics& g, juce::Rectangle<float> box)

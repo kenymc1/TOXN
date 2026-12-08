@@ -39,9 +39,44 @@ static void shot (juce::Component& c, const char* name)
     juce::PNGImageFormat().writeImageToStream (img, os);
 }
 
+/** With ABOUT_SHOTS set: pictures of the window in SIMPLE and FULL (each FULL module), with a bass line playing into it. */
+static void viewShots()
+{
+    if (juce::SystemStats::getEnvironmentVariable ("ABOUT_SHOTS", {}).isEmpty()) return;
+    struct View { bool simple; int module; int preset; const char* name; };
+    const View views[] = { { true, 0, 1, "simple.png" }, { false, 0, 1, "full-808.png" }, { false, 1, 25, "full-osca.png" },
+                           { false, 2, 25, "full-oscb.png" }, { false, 3, 1, "full-sub.png" }, { false, 4, 1, "full-sample.png" },
+                           { false, 5, 9, "full-drive.png" }, { false, 6, 25, "full-filter.png" }, { false, 7, 25, "full-mod.png" } };
+    for (const auto& v : views)
+    {
+        ABOUT_PROCESSOR p;
+        p.setPlayConfigDetails (0, 2, 48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        p.loadPreset (v.preset);
+        p.setSimpleView (v.simple);
+        p.setSelectedModule (v.module);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int k = 0; k < 120; ++k)
+        {
+            juce::MidiBuffer midi;
+            if (k % 40 == 0) midi.addEvent (juce::MidiMessage::noteOn (1, k == 40 ? 39 : 36, (juce::uint8) 110), 0);
+            if (k % 40 == 30) midi.addEvent (juce::MidiMessage::noteOff (1, k == 70 ? 39 : 36), 0);
+            buf.clear();
+            p.processBlock (buf, midi);
+            p.keyboardState.processNextMidiBuffer (midi, 0, 512, false);
+            waitMs (10);
+        }
+        shot (*ed, v.name);
+        ed.reset();
+        p.releaseResources();
+    }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    viewShots();
     {
         ABOUT_PROCESSOR p;
         p.setPlayConfigDetails (2, 2, 48000.0, 512);

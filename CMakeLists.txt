@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TOXN VERSION 0.4.0 LANGUAGES C CXX)
+project(TOXN VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,7 +71,8 @@ if(TOXN_BUILD_PLUGIN)
         Source/gui/PresetBar.cpp
         Source/gui/Keys.cpp
         Source/gui/AboutSplash.cpp
-        Source/gui/DragOut.cpp)
+        Source/gui/DragOut.cpp
+        Source/gui/Views.cpp)
 
     target_include_directories(TOXN PRIVATE Source)
 

@@ -124,7 +124,7 @@ int main()
             if (peak (y) > 0.05f) ++sounding;
             if (finite (y) && peak (y) < 2.0f) ++clean;
         }
-        CHECK (names[0].startsWith ("RANDOM Tearout"), "a tearout roll is named " + names[0]);
+        CHECK (names[0].startsWith ("RANDOM Bass"), "a bass roll is named " + names[0]);
         CHECK (names[0] != names[1], "each roll gets its own name");
         CHECK (sounding == tries, juce::String (sounding) + " of " + juce::String (tries) + " rolls make a sound you can hear");
         CHECK (clean == tries, "every roll stays finite and under +6 dB");
@@ -174,10 +174,10 @@ int main()
         CHECK (finite (on) && diffPeak (on, off) > 0.05f, "your sound plays with the note (" + juce::String (diffPeak (on, off), 3) + " added)");
         const auto quiet = render ([&] (ToxnAudioProcessor& q) { q.loadSampleFile (wav); q.setParamPlain ("smp_level", -36.0f); });
         CHECK (diffPeak (quiet, off) < diffPeak (on, off) * 0.1f, "LEVEL turns it down");
-        // with GRIT on, CLEAN keeps your sound untouched and MANGLE sends it through the distortion
-        const auto onG = render ([&] (ToxnAudioProcessor& q) { q.setParamPlain ("grit_on", 1.0f); q.loadSampleFile (wav); });
-        const auto mangled = render ([&] (ToxnAudioProcessor& q) { q.setParamPlain ("grit_on", 1.0f); q.loadSampleFile (wav); q.setParamPlain ("smp_route", 1.0f); });
-        CHECK (finite (mangled) && diffPeak (mangled, onG) > 0.01f, "MANGLE sends it through the chain instead (" + juce::String (diffPeak (mangled, onG), 3) + " different)");
+        // with DRIVE on, CLEAN keeps your sound untouched and THROUGH sends it through the drive
+        const auto onG = render ([&] (ToxnAudioProcessor& q) { q.setParamPlain ("drv_on", 1.0f); q.setParamPlain ("drv_amt", 80.0f); q.loadSampleFile (wav); });
+        const auto mangled = render ([&] (ToxnAudioProcessor& q) { q.setParamPlain ("drv_on", 1.0f); q.setParamPlain ("drv_amt", 80.0f); q.loadSampleFile (wav); q.setParamPlain ("smp_route", 1.0f); });
+        CHECK (finite (mangled) && diffPeak (mangled, onG) > 0.01f, "THROUGH sends it through the chain instead (" + juce::String (diffPeak (mangled, onG), 3) + " different)");
         const auto loaded = render ([&] (ToxnAudioProcessor& q) { q.loadSampleFile (wav); q.setParamPlain ("smp_on", 0.0f); });
         CHECK (diffPeak (loaded, off) <= 0.0f, "with SAMPLE switched off it sounds exactly like before");
         const auto up = render ([&] (ToxnAudioProcessor& q) { q.loadSampleFile (wav); q.setParamPlain ("smp_keys", 1.0f); });
@@ -214,10 +214,6 @@ int main()
 
         p->clearSample();
         CHECK (p->getSample() == nullptr && p->getPlain ("smp_on") < 0.5f, "CLEAR takes it out and switches SAMPLE off");
-
-        p->loadSampleFile (wav);
-        p->printSound();
-        CHECK (p->getPlain ("print_on") > 0.5f && p->getPrint() != nullptr, "PRINT still works with a sound loaded");
     }
 
     //==========================================================================

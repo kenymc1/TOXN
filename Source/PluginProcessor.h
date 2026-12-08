@@ -45,7 +45,7 @@ public:
     float getPlain (const std::string& id) const { return paramMap.at (id)->load(); }
     /** Sets a parameter as one complete move (the host sees it, undo records it). */
     void setParamPlain (const juce::String& id, float plain);
-    /** Marks the start and end of a drag that changes several parameters (the MOVE lane), so undo takes it as one step. */
+    /** Marks the start and end of a drag that changes several parameters, so undo takes it as one step. */
     void beginBulkEdit();
     void endBulkEdit();
 
@@ -57,10 +57,10 @@ public:
     void stepPreset (int delta);
     /** Saves the current settings as your own preset. Returns an empty string, or what went wrong. */
     juce::String saveUserPreset (const juce::String& name);
-    /** VARY: a random factory preset with its mangling knobs nudged. */
+    /** VARY: a random factory preset with its tone knobs nudged. */
     void rollPreset();
-    /** RANDOM: a fresh patch built from scratch inside ranges that stay musical. kind 0 is tearout, 1 a clean 808.
-        Several tries are rendered off-screen and anything near silent or just noise is thrown away. Undo takes it back. */
+    /** RANDOM: a fresh patch built from scratch inside ranges that stay musical. kind 0 is a bass (808 and oscillators),
+        1 an 808. Several tries are rendered off-screen and anything near silent or just noise is thrown away. Undo takes it back. */
     void randomPatch (int kind);
     juce::String getPresetName() const { return apvts.state.getProperty ("presetName", "Init").toString(); }
     juce::String getPresetTag() const;
@@ -79,12 +79,6 @@ public:
     void undo();
     void redo();
 
-    // ---- PRINT
-    /** Records one note through the chain and loads it as the sound PLAY PRINT plays. */
-    void printSound();
-    void clearPrint();
-    std::shared_ptr<const toxn::PrintData> getPrint() const { return engine.getPrint(); }
-
     // ---- look: colour theme and analyser style, saved with the session but never automated
     int getTheme() const { return juce::jlimit (0, 2, (int) apvts.state.getProperty ("uiTheme", 0)); }
     void setTheme (int t) { apvts.state.setProperty ("uiTheme", juce::jlimit (0, 2, t), nullptr); }
@@ -94,12 +88,18 @@ public:
     void setShowKeys (bool b) { apvts.state.setProperty ("uiKeys", b, nullptr); }
     /** The on-screen keyboard's notes. Clicks on it are mixed into the MIDI TOXN plays, and incoming notes light it up. */
     juce::MidiKeyboardState keyboardState;
-    int getSelectedModule() const { return juce::jlimit (0, (int) toxn::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", (int) toxn::kGrit)); }
+    int getSelectedModule() const { return juce::jlimit (0, (int) toxn::kNumModules - 1, (int) apvts.state.getProperty ("uiModule", (int) toxn::kCore)); }
     void setSelectedModule (int m) { apvts.state.setProperty ("uiModule", m, nullptr); }
+    /** SIMPLE or FULL. A new TOXN opens in SIMPLE; a set saved before 0.5 (no view stored) opens in FULL. */
+    bool isSimpleView() const { return apvts.state.getProperty ("uiView", "full").toString() == "simple"; }
+    void setSimpleView (bool simple) { apvts.state.setProperty ("uiView", simple ? "simple" : "full", nullptr); }
 
     toxn::EngineParams readParams() const;
-    /** The engine settings for any set of plain values, looked up by parameter id. */
+    /** The engine settings for any set of plain values, looked up by parameter id. The SIMPLE knobs are applied on top. */
     static toxn::EngineParams paramsFrom (const std::function<float (const std::string&)>& value);
+    /** SIMPLE's five knobs (0..1 each; LENGTH and TONE are centred at 0.5) pushing the settings they move. At 0 (or the middle)
+        each one leaves the sound as set. */
+    static void applySimple (toxn::EngineParams& e, float sub, float punch, float length, float drive, float tone);
 
     // ---- SAMPLE: your own sound as a layer
     /** Loads an audio file (WAV, AIFF, FLAC, OGG or MP3) as the SAMPLE. Returns an empty string, or what went wrong. */
@@ -108,12 +108,12 @@ public:
     std::shared_ptr<const toxn::SampleData> getSample() const { return engine.getSample(); }
     static constexpr double maxSampleSeconds = 10.0;
 
-    // ---- WAVETABLE: your own WAV as the LAYER's table
-    /** Loads a WAV as the LAYER's wavetable (YOURS) and switches the LAYER to it. Returns an empty string, or what went wrong. */
-    juce::String loadWavetableFile (const juce::File& f);
+    // ---- WAVETABLE: your own WAV as a table for OSC A and B (one YOURS slot, shared)
+    /** Loads a WAV as YOURS and switches that oscillator (0 A, 1 B) to it. Returns an empty string, or what went wrong. */
+    juce::String loadWavetableFile (const juce::File& f, int osc = 0);
     std::shared_ptr<const toxn::Wavetable> getUserWavetable() const { return engine.getUserWavetable(); }
-    /** The table the LAYER plays now (a factory one, or yours), for the screen. */
-    std::shared_ptr<const toxn::Wavetable> currentWavetable() const;
+    /** The table an oscillator plays now (a factory one, or yours), for the screen. */
+    std::shared_ptr<const toxn::Wavetable> currentWavetable (int osc) const;
 
     // ---- MACROS: four knobs, each turning up to eight knobs you assign to it
     struct MacroTarget { std::string id; float depth = 0.0f; int slot = -1; };
@@ -163,7 +163,6 @@ private:
     void applyPresetValues (const std::vector<std::pair<std::string, float>>& v);
     void pushUndo (Values before, juce::String beforeName = {});
     juce::ValueTree snapshotTree (int i, bool create);
-    void setPrint (std::shared_ptr<const toxn::PrintData> pd);
 
     void parameterValueChanged (int, float) override {}
     void parameterGestureChanged (int index, bool starting) override;
@@ -189,13 +188,12 @@ private:
     int gestureDepth = 0;
     bool applyingBulk = false;
     juce::Random random;
-    std::shared_ptr<const toxn::PrintData> keepAlive[2];
 
     void handleMidiLearn (const juce::MidiBuffer&);
     std::vector<juce::RangedAudioParameter*> rangedParams;   // in paramDefs() order
     static constexpr int numCcSlots = 16 * 128;               // channel x controller, holding a parameter index or -1
     std::array<std::atomic<int>, numCcSlots> ccMap;
-    std::atomic<int> learnParam { -1 }, lastLearnedParam { -1 }, learnSerial { 0 };   // so a replaced print is never freed on the audio thread
+    std::atomic<int> learnParam { -1 }, lastLearnedParam { -1 }, learnSerial { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToxnAudioProcessor)
 };

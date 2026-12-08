@@ -10,7 +10,7 @@ struct MacroAssign { int macro; std::string id; float depth; };
 struct FactoryPreset
 {
     const char* name;
-    const char* category;   // 808 or TEAROUT
+    const char* category;   // CLEAN 808, DIRTY 808, SUB, REESE or SYNTH
     const char* tag;        // short line next to the name
     std::vector<std::pair<std::string, float>> values;
     std::vector<MacroAssign> macros {};   // empty: the standard macros
@@ -18,206 +18,193 @@ struct FactoryPreset
 
 using PresetValues = std::vector<std::pair<std::string, float>>;
 
-/** Adds a MOVE shape to a preset. */
-inline PresetValues withPoints (PresetValues v, std::initializer_list<float> pts)
+inline const std::vector<const char*>& presetCategories()
 {
-    int i = 0;
-    for (float x : pts) if (i < kMovePoints) v.emplace_back (pointId (i++), x);
-    return v;
+    static const std::vector<const char*> c { "CLEAN 808", "DIRTY 808", "SUB", "REESE", "SYNTH" };
+    return c;
 }
 
 inline const std::vector<FactoryPreset>& factoryPresets()
 {
     static const std::vector<FactoryPreset> list = []
     {
+        // shorthand for the oscillators: drv types 0 Tube 1 Hard Clip 2 Fold 3 Bitcrush 4 Asym 5 Fuzz;
+        // osc types 0 Table 1 Saw 2 Square 3 Triangle 4 Sine; tables 0 Warm Saw 1 Hollow 2 Organ 3 Reso Saw 4 Pulse 5 Grind 6 Vocal 7 Fold 8 Metal;
+        // LFO rates 0 1 Bar 1 1/2 2 1/4 3 1/8 4 1/8 T 5 1/16
         std::vector<FactoryPreset> v;
-        v.push_back ({ "Init", "808", "CLEAN SINE", {} });
+        v.push_back ({ "Init", "CLEAN 808", "CLEAN SINE", {} });
 
-        // ---------------------------------------------------------------- the 808 bank
-        v.push_back ({ "Classic Boom", "808", "CLASSIC 808", {
+        // ---------------------------------------------------------------- CLEAN 808
+        v.push_back ({ "Classic Boom", "CLEAN 808", "CLASSIC 808", {
             { "amp_decay", 2200 }, { "drop_amt", 12 }, { "drop_time", 60 }, { "click", 20 } } });
-        v.push_back ({ "Short Punchy", "808", "TIGHT + PUNCHY", { { "body", 25 },
-            { "amp_decay", 380 }, { "amp_release", 60 }, { "drop_amt", 24 }, { "drop_time", 35 }, { "click", 45 }, { "osc_shape", 25 } } });
-        v.push_back ({ "Long Glide", "808", "SLIDE BETWEEN NOTES", { { "body", 30 },
-            { "amp_mode", 1 }, { "amp_release", 260 }, { "glide", 160 }, { "drop_amt", 7 }, { "drop_time", 80 }, { "osc_shape", 12 },
-            { "click", 15 } } });
-        v.push_back ({ "Distorted Trap", "808", "DIRTY 808", { { "body", 40 },
-            { "amp_decay", 1800 }, { "osc_shape", 55 }, { "click", 30 },
-            { "grit_on", 1 }, { "grit_clean", 70 },
-            { "grit1_type", 1 }, { "grit1_drive", 55 }, { "grit2_type", 2 }, { "grit2_drive", 30 }, { "grit3_type", 0 },
-            { "squash_on", 1 }, { "squash_amt", 30 }, { "squash_up", 20 } } });
-        v.push_back ({ "Knock", "808", "HARD KNOCK", { { "body", 30 },
-            { "amp_decay", 650 }, { "drop_amt", 18 }, { "drop_time", 40 }, { "click", 60 }, { "osc_shape", 35 },
-            { "grit_on", 1 }, { "grit_clean", 0 }, { "grit1_type", 1 }, { "grit1_drive", 40 }, { "grit2_type", 0 }, { "grit3_type", 0 },
-            { "clip", 2 } } });
-        v.push_back ({ "Deep Sub", "808", "PURE SUB", {
+        v.push_back ({ "Deep Sub", "CLEAN 808", "LOW + LONG", {
             { "amp_decay", 3200 }, { "drop_amt", 4 }, { "drop_time", 90 }, { "click", 0 }, { "mono_below", 300 } } });
-        v.push_back ({ "FM Growl 808", "808", "FM BITE", {
+        v.push_back ({ "Short Punchy", "CLEAN 808", "TIGHT + PUNCHY", { { "body", 25 },
+            { "amp_decay", 380 }, { "amp_release", 60 }, { "drop_amt", 24 }, { "drop_time", 35 }, { "click", 45 }, { "osc_shape", 25 } } });
+        v.push_back ({ "Knock", "CLEAN 808", "HARD KNOCK", { { "body", 30 },
+            { "amp_decay", 650 }, { "drop_amt", 18 }, { "drop_time", 40 }, { "click", 60 }, { "osc_shape", 35 }, { "clip", 2 } } });
+        v.push_back ({ "Long Glide", "CLEAN 808", "SLIDE BETWEEN NOTES", { { "body", 30 },
+            { "amp_mode", 1 }, { "amp_release", 260 }, { "glide", 160 }, { "drop_amt", 7 }, { "drop_time", 80 }, { "osc_shape", 12 }, { "click", 15 } } });
+        v.push_back ({ "Square Bounce", "CLEAN 808", "BOUNCY + BRIGHT", {
+            { "osc_wave", 2 }, { "osc_shape", 30 }, { "amp_decay", 900 }, { "drop_amt", 10 }, { "drop_time", 50 }, { "click", 30 },
+            { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Round Thump", "CLEAN 808", "SOFT + ROUND", { { "body", 15 },
+            { "osc_wave", 1 }, { "osc_shape", 15 }, { "amp_attack", 3 }, { "amp_decay", 1500 }, { "drop_amt", 9 }, { "drop_time", 70 }, { "click", 10 } } });
+        v.push_back ({ "Tight Trap", "CLEAN 808", "SHORT TRAP", { { "body", 20 },
+            { "amp_decay", 800 }, { "amp_release", 50 }, { "drop_amt", 16 }, { "drop_time", 45 }, { "click", 35 }, { "glide", 90 },
+            { "squash_amt", 25 }, { "squash_style", 0 } } });
+
+        // ---------------------------------------------------------------- DIRTY 808
+        v.push_back ({ "Distorted Trap", "DIRTY 808", "DIRTY 808", { { "body", 40 },
+            { "amp_decay", 1800 }, { "osc_shape", 55 }, { "click", 30 },
+            { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 60 }, { "drv_low", 80 }, { "squash_amt", 30 } } });
+        v.push_back ({ "FM 808", "DIRTY 808", "FM BITE", {
             { "osc_wave", 4 }, { "osc_shape", 40 }, { "amp_decay", 1600 }, { "click", 25 },
-            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 30 }, { "grit2_type", 0 }, { "grit3_type", 0 } } });
-        v.push_back ({ "Square Bounce", "808", "BOUNCY + BRIGHT", {
-            { "osc_wave", 2 }, { "osc_shape", 30 }, { "amp_decay", 900 }, { "sub_level", 70 }, { "drop_amt", 10 }, { "drop_time", 50 },
-            { "click", 30 } } });
+            { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 30 }, { "drv_low", 100 } } });
+        v.push_back ({ "Tape 808", "DIRTY 808", "WARM TAPE", { { "body", 35 },
+            { "amp_decay", 2000 }, { "osc_shape", 20 }, { "click", 15 },
+            { "drv_on", 1 }, { "drv_type", 4 }, { "drv_amt", 40 }, { "drv_tone", -35 }, { "drv_low", 90 },
+            { "filt_on", 1 }, { "filt_cutoff", 4500 }, { "filt_reso", 10 }, { "filt_key", 30 } } });
+        v.push_back ({ "Clipped Boom", "DIRTY 808", "LOUD + CLIPPED", { { "body", 45 },
+            { "amp_decay", 2400 }, { "drop_amt", 14 }, { "click", 30 },
+            { "drv_on", 1 }, { "drv_type", 1 }, { "drv_amt", 50 }, { "drv_low", 70 }, { "clip", 2 } } });
+        v.push_back ({ "Fuzz 808", "DIRTY 808", "FUZZED OUT", { { "body", 30 },
+            { "osc_wave", 1 }, { "amp_decay", 1700 }, { "click", 20 },
+            { "drv_on", 1 }, { "drv_type", 5 }, { "drv_amt", 55 }, { "drv_tone", -15 }, { "drv_low", 110 }, { "squash_amt", 35 } } });
+        v.push_back ({ "Crushed 808", "DIRTY 808", "LO-FI CRUSH", {
+            { "amp_decay", 1500 }, { "drop_amt", 12 }, { "click", 25 },
+            { "drv_on", 1 }, { "drv_type", 3 }, { "drv_amt", 45 }, { "drv_mix", 70 }, { "drv_low", 120 } } });
+        v.push_back ({ "Hard Knock", "DIRTY 808", "PUNCH + GRIT", { { "body", 50 },
+            { "amp_decay", 700 }, { "drop_amt", 20 }, { "drop_time", 38 }, { "click", 65 }, { "osc_shape", 40 },
+            { "drv_on", 1 }, { "drv_type", 1 }, { "drv_amt", 40 }, { "drv_low", 60 }, { "squash_amt", 45 }, { "squash_style", 2 }, { "clip", 2 } } });
+        v.push_back ({ "Overdriven Glide", "DIRTY 808", "DIRTY SLIDES", { { "body", 40 },
+            { "amp_mode", 1 }, { "amp_release", 240 }, { "glide", 150 }, { "drop_amt", 6 }, { "osc_shape", 35 },
+            { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 55 }, { "drv_low", 90 } } });
 
-        // ---------------------------------------------------------------- the tearout bank
-        v.push_back ({ "Gutter Talk", "TEAROUT", "TALKING GROWL", withPoints ({ { "body", 45 },
-            { "mid_on", 1 }, { "mid_level", 70 }, { "mid_ratio", 0 }, { "mid_fm", 25 }, { "mid_fb", 10 }, { "move_to_growl", 50 }, { "post_drive", 30 },
-            { "osc_wave", 3 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 5 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit_clean", 110 },
-            { "grit1_type", 3 }, { "grit1_drive", 55 }, { "grit2_type", 7 }, { "grit2_drive", 40 }, { "grit3_type", 1 }, { "grit3_drive", 30 },
-            { "talk_on", 1 }, { "talk_mode", 2 }, { "talk_vowel", 30 }, { "talk_reso", 70 }, { "comb_tune", 12 }, { "comb_fb", 60 },
-            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 80 }, { "move_to_grit", 30 },
-            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 60 }, { "mangle", 40 }, { "width", 40 } },
-            { 0, 100, 0, 100, 0, 60, 100, 60, 0, 100, 0, 100, 100, 70, 35, 0 }) });
-        v.push_back ({ "Screech Pit", "TEAROUT", "METAL SCREECH", withPoints ({ { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 70 }, { "mid_ratio", 1 }, { "mid_fm", 45 }, { "mid_fb", 20 }, { "post_drive", 20 },
-            { "osc_wave", 2 }, { "osc_shape", 30 }, { "amp_mode", 1 }, { "drop_amt", 3 }, { "sub_level", 50 },
-            { "grit_on", 1 }, { "grit_clean", 120 },
-            { "grit1_type", 3 }, { "grit1_drive", 75 }, { "grit2_type", 2 }, { "grit2_drive", 50 }, { "grit3_type", 0 },
-            { "talk_on", 1 }, { "talk_mode", 1 }, { "comb_tune", 12 }, { "comb_fb", 85 },
-            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 40 }, { "move_to_comb", 12 },
-            { "squash_on", 1 }, { "squash_amt", 80 }, { "squash_up", 60 }, { "squash_high", -3 }, { "mangle", 40 } },
-            { 0, 30, 60, 100, 60, 30, 0, 30, 100, 0, 100, 0, 60, 30, 0, 0 }) });
-        v.push_back ({ "Wobble Mouth", "TEAROUT", "CLASSIC WOBBLE", withPoints ({ { "body", 45 },
-            { "mid_on", 1 }, { "mid_level", 85 }, { "mid_fm", 25 }, { "mid_fb", 30 }, { "move_to_growl", 75 }, { "post_drive", 40 }, { "squash_up", 70 }, { "mangle", 45 },
-            { "osc_wave", 3 }, { "osc_shape", 25 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 70 },
-            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 40 }, { "grit2_type", 0 }, { "grit3_type", 0 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 0 }, { "talk_reso", 65 },
-            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 40 }, { "move_to_grit", 20 },
-            { "squash_on", 1 }, { "squash_amt", 75 } },
-            { 0, 40, 100, 40, 0, 40, 100, 40, 0, 40, 100, 40, 0, 40, 100, 40 }) });
-        v.push_back ({ "Riddim Chop", "TEAROUT", "RIDDIM GAPS", withPoints ({ { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 75 }, { "mid_ratio", 0 }, { "mid_fm", 20 }, { "mid_fb", 10 }, { "post_drive", 30 },
-            { "osc_wave", 2 }, { "osc_shape", 50 }, { "amp_mode", 1 }, { "drop_amt", 2 }, { "sub_level", 55 },
-            { "grit_on", 1 }, { "grit1_type", 7 }, { "grit1_drive", 50 }, { "grit2_type", 6 }, { "grit2_drive", 40 }, { "grit3_type", 0 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 60 }, { "talk_reso", 50 },
-            { "move_on", 1 }, { "move_rate", 0 }, { "move_shape", 2 }, { "move_to_vol", 90 }, { "move_to_vowel", 40 }, { "move_to_grit", 20 },
-            { "squash_on", 1 }, { "squash_amt", 70 }, { "mangle", 40 } },
-            { 100, 100, 0, 100, 100, 0, 100, 0, 100, 100, 0, 100, 0, 100, 100, 0 }) });
-        v.push_back ({ "Laser Zap", "TEAROUT", "LASER SWEEP", withPoints ({
-            { "mid_on", 1 }, { "mid_level", 70 }, { "mid_ratio", 2 }, { "mid_fm", 50 }, { "mid_fb", 20 }, { "post_drive", 20 }, { "mangle", 50 },
-            { "osc_wave", 4 }, { "osc_shape", 60 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit1_type", 2 }, { "grit1_drive", 45 }, { "grit2_type", 0 }, { "grit3_type", 0 },
-            { "talk_on", 1 }, { "talk_mode", 1 }, { "comb_tune", 0 }, { "comb_fb", 80 },
-            { "move_on", 1 }, { "move_rate", 3 }, { "move_shape", 1 }, { "move_to_vowel", 0 }, { "move_to_grit", 0 }, { "move_to_comb", 24 },
-            { "squash_on", 1 }, { "squash_amt", 60 } },
-            { 100, 94, 88, 81, 75, 69, 63, 56, 50, 44, 38, 31, 25, 19, 13, 6 }) });
-        v.push_back ({ "Metal Growl", "TEAROUT", "HEAVY METAL", withPoints ({ { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 1 }, { "mid_fm", 40 }, { "mid_fb", 30 }, { "post_drive", 30 },
-            { "osc_wave", 3 }, { "osc_shape", 70 }, { "amp_mode", 1 }, { "drop_amt", 4 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit_clean", 130 },
-            { "grit1_type", 4 }, { "grit1_drive", 40 }, { "grit2_type", 3 }, { "grit2_drive", 60 }, { "grit3_type", 1 }, { "grit3_drive", 40 },
-            { "talk_on", 1 }, { "talk_mode", 2 }, { "talk_vowel", 50 }, { "talk_reso", 80 }, { "comb_tune", 7 }, { "comb_fb", 70 },
-            { "move_on", 1 }, { "move_rate", 6 }, { "move_to_vowel", 50 }, { "move_to_grit", 40 },
-            { "squash_on", 1 }, { "squash_amt", 90 }, { "squash_up", 80 }, { "mangle", 45 } },
-            { 0, 100, 30, 80, 0, 100, 50, 100, 0, 70, 100, 40, 0, 100, 60, 20 }) });
-        v.push_back ({ "Yoi Growl", "TEAROUT", "YOI VOWEL", withPoints ({ { "body", 35 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 1 }, { "mid_fm", 30 }, { "mid_fb", 25 }, { "move_to_growl", -60 }, { "post_drive", 40 }, { "mangle", 55 },
-            { "osc_wave", 3 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 65 },
-            { "grit_on", 1 }, { "grit1_type", 3 }, { "grit1_drive", 45 }, { "grit2_type", 1 }, { "grit2_drive", 40 }, { "grit3_type", 0 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 75 }, { "talk_size", -3 }, { "talk_reso", 75 },
-            { "move_on", 1 }, { "move_rate", 1 }, { "move_shape", 1 }, { "move_retrig", 1 }, { "move_to_vowel", -55 }, { "move_to_grit", 25 },
-            { "squash_on", 1 }, { "squash_amt", 65 } },
-            { 0, 30, 60, 85, 100, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0 }) });
-        v.push_back ({ "Rectified Rage", "TEAROUT", "BROKEN + LOUD", withPoints ({ { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 75 }, { "mid_ratio", 0 }, { "mid_fm", 35 }, { "mid_fb", 25 }, { "post_drive", 25 },
-            { "osc_wave", 0 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 8 }, { "drop_time", 120 }, { "sub_level", 50 },
-            { "grit_on", 1 }, { "grit_order", 1 },
-            { "grit1_type", 5 }, { "grit1_drive", 60 }, { "grit2_type", 7 }, { "grit2_drive", 45 }, { "grit3_type", 3 }, { "grit3_drive", 50 },
-            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 60 },
-            { "squash_on", 1 }, { "squash_amt", 75 }, { "squash_up", 70 }, { "mangle", 55 } },
-            { 100, 20, 60, 0, 100, 40, 80, 0, 100, 20, 60, 0, 100, 60, 30, 0 }) });
-        v.push_back ({ "Tearout Stack", "TEAROUT", "808 MEETS TEAROUT", { { "body", 60 },
-            { "mid_on", 1 }, { "mid_level", 90 }, { "mid_ratio", 0 }, { "mid_fm", 45 }, { "mid_fb", 35 }, { "post_drive", 40 },
-            { "amp_decay", 2400 }, { "osc_shape", 45 }, { "click", 35 }, { "sub_level", 50 },
-            { "grit_on", 1 }, { "grit_clean", 90 },
-            { "grit1_type", 3 }, { "grit1_drive", 50 }, { "grit2_type", 2 }, { "grit2_drive", 40 }, { "grit3_type", 1 }, { "grit3_drive", 35 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 20 }, { "talk_reso", 55 },
-            { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 60 } } });
+        // ---------------------------------------------------------------- SUB
+        v.push_back ({ "Pure Sub", "SUB", "SINE SUB", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 150 }, { "click", 0 },
+            { "sub_on", 1 }, { "sub_level", 85 }, { "sub_oct", 0 }, { "mono_below", 250 } } });
+        v.push_back ({ "Warm Sub", "SUB", "WARM SINE", { { "body", 25 },
+            { "drop_amt", 2 }, { "amp_mode", 1 }, { "amp_release", 160 }, { "click", 5 }, { "osc_shape", 10 },
+            { "sub_on", 1 }, { "sub_level", 50 }, { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 20 }, { "drv_low", 60 } } });
+        v.push_back ({ "Sub Click", "SUB", "SUB + CLICK", {
+            { "drop_amt", 3 }, { "amp_decay", 1800 }, { "click", 55 },
+            { "sub_on", 1 }, { "sub_level", 70 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Triangle Sub", "SUB", "SOFT EDGE", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 140 },
+            { "sub_on", 1 }, { "sub_level", 85 }, { "sub_wave", 1 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Garage Sub", "SUB", "UK GARAGE", { { "body", 20 },
+            { "osc_wave", 1 }, { "drop_amt", 5 }, { "drop_time", 40 }, { "amp_decay", 600 }, { "amp_release", 80 }, { "click", 20 },
+            { "sub_on", 1 }, { "sub_level", 55 }, { "sub_wave", 2 }, { "sub_oct", 0 }, { "glide", 70 } } });
+        v.push_back ({ "Long Sub", "SUB", "HELD SUB", {
+            { "drop_amt", 4 }, { "amp_mode", 1 }, { "amp_release", 400 }, { "click", 10 },
+            { "sub_on", 1 }, { "sub_level", 65 }, { "glide", 120 } } });
 
-        // ---------------------------------------------------------------- BANDS, FILTER, GROWL and the mod matrix
-        v.push_back ({ "Band Shred", "TEAROUT", "ONE GRIT PER BAND", {
-            { "mid_on", 1 }, { "mid_level", 75 }, { "mid_ratio", 0 }, { "mid_fm", 30 }, { "mid_fb", 25 }, { "post_drive", 20 },
-            { "osc_wave", 3 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 6 }, { "sub_level", 55 },
-            { "grit_on", 1 }, { "grit_order", 2 }, { "grit_xlo", 220 }, { "grit_xhi", 2200 },
-            { "grit1_type", 1 }, { "grit1_drive", 50 }, { "grit2_type", 3 }, { "grit2_drive", 70 }, { "grit3_type", 2 }, { "grit3_drive", 45 },
-            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 45 },
-            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 60 }, { "mangle", 50 } } });
-        v.push_back ({ "Wah Ride", "TEAROUT", "MOVE RIDES GROWL", { { "body", 25 },
-            { "mid_on", 1 }, { "mid_level", 85 }, { "mid_fm", 25 }, { "mid_fb", 25 }, { "post_drive", 35 },
-            { "osc_wave", 3 }, { "osc_shape", 30 }, { "amp_mode", 1 }, { "drop_amt", 4 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit1_type", 3 }, { "grit1_drive", 40 }, { "grit2_type", 1 }, { "grit2_drive", 35 }, { "grit3_type", 0 },
-            { "growl", 15 },
-            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_growl", 50 },
-            { "squash_on", 1 }, { "squash_amt", 60 }, { "mangle", 40 } } });
-        v.push_back ({ "Filter Yoi", "TEAROUT", "BAND-PASS SWEEP", withPoints ({ { "body", 45 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 1 }, { "mid_fm", 25 }, { "mid_fb", 20 }, { "post_drive", 30 },
-            { "osc_wave", 3 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 65 },
-            { "grit_on", 1 }, { "grit1_type", 2 }, { "grit1_drive", 50 }, { "grit2_type", 0 }, { "grit3_type", 1 }, { "grit3_drive", 30 },
-            { "filt_on", 1 }, { "filt_type", 1 }, { "filt_cutoff", 500 }, { "filt_reso", 70 }, { "filt_drive", 40 }, { "filt_key", 60 },
-            { "move_on", 1 }, { "move_rate", 1 }, { "move_shape", 1 }, { "move_retrig", 1 },
-            { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_filter", 36 },
-            { "squash_on", 1 }, { "squash_amt", 70 } },
-            { 0, 40, 70, 90, 100, 95, 85, 75, 65, 55, 45, 35, 25, 15, 8, 0 }) });
-        v.push_back ({ "FM Snarl", "TEAROUT", "FM HIT THAT SETTLES", { { "body", 35 },
-            { "mid_on", 1 }, { "mid_level", 60 }, { "mid_ratio", 3 }, { "mid_fm", 55 }, { "mid_fb", 30 },
-            { "osc_wave", 4 }, { "osc_shape", 15 }, { "amp_decay", 1800 }, { "click", 25 },
-            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 40 }, { "grit2_type", 0 }, { "grit3_type", 0 },
-            { "filt_on", 1 }, { "filt_type", 0 }, { "filt_cutoff", 400 }, { "filt_reso", 45 }, { "filt_key", 50 },
-            { "move_on", 1 }, { "move_to_vowel", 0 }, { "move_to_grit", 0 },
-            { "env_to_shape", 80 }, { "env_to_filter", 36 }, { "menv_decay", 350 }, { "vel_to_grit", 40 } } });
-        // ---------------------------------------------------------------- UNISON, NOISE, MOVE 2 and the new filters
-        v.push_back ({ "Wide Snarl", "TEAROUT", "WIDE UNISON GROWL", withPoints ({ { "body", 45 },
-            { "mid_on", 1 }, { "mid_level", 75 }, { "mid_ratio", 0 }, { "mid_fm", 30 }, { "mid_fb", 15 }, { "move_to_growl", 40 }, { "post_drive", 30 },
-            { "uni_voices", 5 }, { "uni_detune", 35 }, { "uni_spread", 70 },
-            { "osc_wave", 3 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 4 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit_clean", 110 },
-            { "grit1_type", 3 }, { "grit1_drive", 50 }, { "grit2_type", 7 }, { "grit2_drive", 35 }, { "grit3_type", 1 }, { "grit3_drive", 25 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 20 }, { "talk_reso", 75 },
-            { "move_on", 1 }, { "move_rate", 1 }, { "move_to_vowel", 90 }, { "move_to_grit", 25 },
-            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 55 }, { "mangle", 40 }, { "width", 20 } },
-            { 0, 30, 70, 100, 100, 70, 30, 0, 0, 30, 70, 100, 100, 70, 30, 0 }) });
-        v.push_back ({ "Double Wob", "TEAROUT", "TWO WOBBLES", withPoints ({ { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 1 }, { "mid_fm", 25 }, { "mid_fb", 20 }, { "post_drive", 25 },
-            { "osc_wave", 3 }, { "osc_shape", 30 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 60 },
-            { "grit_on", 1 }, { "grit1_type", 1 }, { "grit1_drive", 45 }, { "grit2_type", 3 }, { "grit2_drive", 35 }, { "grit3_type", 0 },
-            { "filt_on", 1 }, { "filt_type", 0 }, { "filt_cutoff", 700 }, { "filt_reso", 55 }, { "filt_drive", 30 }, { "filt_key", 50 },
-            { "talk_on", 1 }, { "talk_mode", 0 }, { "talk_vowel", 10 }, { "talk_reso", 60 },
-            { "move_on", 1 }, { "move_rate", 2 }, { "move_to_vowel", 75 }, { "move_to_grit", 15 },
-            { "move2_rate", 7 }, { "move2_wave", 1 }, { "move2_to_filter", 30 },
-            { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 40 } },
-            { 0, 30, 70, 100, 100, 70, 30, 0, 0, 30, 70, 100, 100, 70, 30, 0 }) });
-        v.push_back ({ "Hiss Rip", "TEAROUT", "NOISE + HIGH-PASS", { { "body", 40 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 2 }, { "mid_fm", 35 }, { "mid_fb", 30 },
-            { "noise_level", 50 }, { "noise_color", 70 },
-            { "osc_wave", 2 }, { "osc_shape", 35 }, { "amp_mode", 1 }, { "drop_amt", 3 }, { "sub_level", 50 },
-            { "grit_on", 1 }, { "grit_clean", 120 },
-            { "grit1_type", 4 }, { "grit1_drive", 45 }, { "grit2_type", 7 }, { "grit2_drive", 50 }, { "grit3_type", 0 },
-            { "filt_on", 1 }, { "filt_type", 2 }, { "filt_cutoff", 300 }, { "filt_reso", 45 }, { "filt_drive", 50 }, { "filt_key", 40 },
-            { "move_on", 1 }, { "move_rate", 3 }, { "move_to_vowel", 0 }, { "move_to_grit", 30 },
-            { "move2_rate", 3 }, { "move2_wave", 2 }, { "move2_to_filter", 30 },
-            { "squash_on", 1 }, { "squash_amt", 70 }, { "squash_up", 50 }, { "mangle", 40 } } });
-        v.push_back ({ "Notch Yoi", "TEAROUT", "NOTCH SWEEP", withPoints ({ { "body", 30 },
-            { "mid_on", 1 }, { "mid_level", 80 }, { "mid_ratio", 0 }, { "mid_fm", 30 }, { "mid_fb", 20 }, { "post_drive", 20 },
-            { "uni_voices", 3 }, { "uni_detune", 25 }, { "uni_spread", 50 },
-            { "osc_wave", 3 }, { "osc_shape", 40 }, { "amp_mode", 1 }, { "drop_amt", 0 }, { "sub_level", 65 },
-            { "grit_on", 1 }, { "grit1_type", 3 }, { "grit1_drive", 45 }, { "grit2_type", 1 }, { "grit2_drive", 30 }, { "grit3_type", 0 },
-            { "filt_on", 1 }, { "filt_type", 3 }, { "filt_cutoff", 300 }, { "filt_reso", 8 }, { "filt_drive", 20 }, { "filt_key", 50 },
-            { "move_on", 1 }, { "move_rate", 1 }, { "move_shape", 1 }, { "move_retrig", 1 },
-            { "move_to_vowel", 0 }, { "move_to_grit", 20 }, { "move_to_filter", 48 },
-            { "move2_rate", 4 }, { "move2_wave", 5 }, { "move2_to_growl", 25 },
-            { "squash_on", 1 }, { "squash_amt", 65 }, { "mangle", 40 } },
-            { 0, 40, 70, 90, 100, 95, 85, 75, 65, 55, 45, 35, 25, 15, 8, 0 }) });
+        // ---------------------------------------------------------------- REESE
+        v.push_back ({ "Dark Reese", "REESE", "DARK + PHASING", {
+            { "core_level", 55 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "click", 0 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 1 }, { "ob_fine", 12 }, { "ob_level", 70 },
+            { "osc_detune", 40 }, { "osc_lowcut", 110 },
+            { "filt_on", 1 }, { "filt_cutoff", 700 }, { "filt_reso", 25 }, { "filt_key", 40 },
+            { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Wide Reese", "REESE", "WIDE UNISON", {
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 200 }, { "click", 0 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_uni", 5 }, { "oa_detune", 30 }, { "oa_level", 65 },
+            { "ob_on", 1 }, { "ob_type", 1 }, { "ob_uni", 5 }, { "ob_detune", 35 }, { "ob_fine", 9 }, { "ob_level", 65 },
+            { "osc_detune", 50 }, { "osc_lowcut", 130 }, { "width", 70 },
+            { "filt_on", 1 }, { "filt_cutoff", 1400 }, { "filt_reso", 15 },
+            { "sub_on", 1 }, { "sub_level", 60 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Reese 808", "REESE", "808 + REESE", { { "body", 20 },
+            { "amp_decay", 2600 }, { "drop_amt", 12 }, { "click", 20 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 55 }, { "ob_on", 1 }, { "ob_type", 1 }, { "ob_fine", 10 }, { "ob_level", 55 },
+            { "osc_detune", 35 }, { "osc_lowcut", 100 },
+            { "filt_on", 1 }, { "filt_cutoff", 1100 }, { "filt_reso", 20 } } });
+        v.push_back ({ "Slow Phase Reese", "REESE", "SLOW MOVEMENT", {
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 220 }, { "click", 0 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 1 }, { "ob_fine", 5 }, { "ob_level", 70 },
+            { "osc_detune", 25 }, { "osc_lowcut", 110 },
+            { "filt_on", 1 }, { "filt_cutoff", 900 }, { "filt_reso", 30 },
+            { "lfo_rate", 0 }, { "lfo_wave", 1 }, { "lfo_to_detune", 50 }, { "lfo_to_filter", 10 },
+            { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Gritty Reese", "REESE", "DRIVEN REESE", {
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "click", 0 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_uni", 3 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 2 }, { "ob_fine", 14 }, { "ob_level", 60 },
+            { "osc_detune", 45 }, { "osc_lowcut", 120 },
+            { "drv_on", 1 }, { "drv_type", 5 }, { "drv_amt", 50 }, { "drv_tone", -20 }, { "drv_low", 130 },
+            { "filt_on", 1 }, { "filt_cutoff", 1600 }, { "filt_reso", 25 }, { "filt_drive", 30 },
+            { "squash_amt", 45 }, { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
+        v.push_back ({ "Hollow Reese", "REESE", "HOLLOW TABLES", {
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 200 }, { "click", 0 },
+            { "oa_on", 1 }, { "oa_type", 0 }, { "oa_table", 1 }, { "oa_pos", 40 }, { "oa_level", 70 },
+            { "ob_on", 1 }, { "ob_type", 0 }, { "ob_table", 1 }, { "ob_pos", 60 }, { "ob_fine", 11 }, { "ob_level", 70 },
+            { "osc_detune", 35 }, { "osc_lowcut", 110 },
+            { "lfo_rate", 1 }, { "lfo_to_pos", 30 },
+            { "filt_on", 1 }, { "filt_cutoff", 1300 }, { "filt_reso", 20 },
+            { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
+
+        // ---------------------------------------------------------------- SYNTH
+        v.push_back ({ "Saw Bass", "SYNTH", "CLASSIC SAW", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 90 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 75 },
+            { "filt_on", 1 }, { "filt_cutoff", 1100 }, { "filt_reso", 25 }, { "menv_decay", 350 }, { "env_to_filter", 20 },
+            { "sub_on", 1 }, { "sub_level", 60 } } });
+        v.push_back ({ "Fat Square", "SYNTH", "THICK SQUARE", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 100 },
+            { "oa_on", 1 }, { "oa_type", 2 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 2 }, { "ob_oct", -1 }, { "ob_fine", 6 }, { "ob_level", 55 },
+            { "osc_detune", 20 }, { "filt_on", 1 }, { "filt_cutoff", 900 }, { "filt_reso", 15 },
+            { "sub_on", 1 }, { "sub_level", 55 } } });
+        v.push_back ({ "Pluck Bass", "SYNTH", "SHORT PLUCK", {
+            { "core_level", 60 }, { "drop_amt", 3 }, { "amp_decay", 450 }, { "amp_release", 70 }, { "click", 20 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 70 },
+            { "filt_on", 1 }, { "filt_cutoff", 300 }, { "filt_reso", 30 }, { "menv_decay", 220 }, { "env_to_filter", 40 } } });
+        v.push_back ({ "Rubber Bass", "SYNTH", "BOUNCY RUBBER", {
+            { "core_level", 60 }, { "drop_amt", 7 }, { "drop_time", 45 }, { "amp_decay", 900 }, { "click", 10 },
+            { "oa_on", 1 }, { "oa_type", 3 }, { "oa_shape", 30 }, { "oa_level", 75 },
+            { "filt_on", 1 }, { "filt_cutoff", 500 }, { "filt_reso", 45 }, { "menv_decay", 300 }, { "env_to_filter", 30 },
+            { "glide", 80 } } });
+        v.push_back ({ "Acid Line", "SYNTH", "SQUELCHY ACID", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 60 }, { "glide", 90 }, { "glide_mode", 0 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 75 },
+            { "filt_on", 1 }, { "filt_cutoff", 450 }, { "filt_reso", 75 }, { "filt_drive", 40 }, { "menv_decay", 260 }, { "env_to_filter", 36 },
+            { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 35 }, { "drv_low", 0 } } });
+        v.push_back ({ "Organ Bass", "SYNTH", "DRAWBAR ORGAN", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_attack", 4 }, { "amp_release", 120 },
+            { "oa_on", 1 }, { "oa_type", 0 }, { "oa_table", 2 }, { "oa_pos", 35 }, { "oa_level", 75 },
+            { "sub_on", 1 }, { "sub_level", 50 } } });
+        v.push_back ({ "Stab Bass", "SYNTH", "SHORT STAB", {
+            { "core_level", 55 }, { "drop_amt", 5 }, { "amp_decay", 300 }, { "amp_release", 60 }, { "click", 30 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_uni", 3 }, { "oa_detune", 25 }, { "oa_level", 65 },
+            { "ob_on", 1 }, { "ob_type", 2 }, { "ob_semi", 7 }, { "ob_level", 45 },
+            { "filt_on", 1 }, { "filt_cutoff", 2200 }, { "filt_reso", 20 }, { "width", 50 } } });
+        v.push_back ({ "Glide Lead", "SYNTH", "SLIDING LEAD", {
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "glide", 140 }, { "glide_mode", 1 },
+            { "oa_on", 1 }, { "oa_type", 1 }, { "oa_oct", 1 }, { "oa_uni", 3 }, { "oa_detune", 20 }, { "oa_level", 70 },
+            { "ob_on", 1 }, { "ob_type", 2 }, { "ob_oct", 1 }, { "ob_fine", 8 }, { "ob_level", 55 },
+            { "filt_on", 1 }, { "filt_cutoff", 2500 }, { "filt_reso", 25 },
+            { "lfo_rate", 3 }, { "lfo_retrig", 1 }, { "lfo_to_pitch", 0.3f }, { "width", 45 },
+            { "sub_on", 1 }, { "sub_level", 40 } } });
+
         // the mod wheel does something on every factory sound (nothing changes until you push it up):
-        // on an 808 it adds edge and opens the layer, on a tearout sound it pushes the GROWL
+        // it pushes the DRIVE, and opens the FILTER where one is on
         for (auto& fp : v)
         {
             if (std::string (fp.name) == "Init") continue;
-            bool hasWheel = false;
-            for (const auto& kv : fp.values) hasWheel = hasWheel || kv.first.rfind ("wheel_", 0) == 0;
+            bool hasWheel = false, drive = false, filt = false;
+            for (const auto& kv : fp.values)
+            {
+                hasWheel = hasWheel || kv.first.rfind ("wheel_", 0) == 0;
+                drive = drive || (kv.first == "drv_on" && kv.second > 0.5f);
+                filt = filt || (kv.first == "filt_on" && kv.second > 0.5f);
+            }
             if (hasWheel) continue;
-            if (std::string (fp.category) == "TEAROUT") { fp.values.emplace_back ("wheel_to_growl", 60.0f); fp.values.emplace_back ("wheel_to_vowel", 30.0f); }
-            else                                        { fp.values.emplace_back ("wheel_to_shape", 45.0f); fp.values.emplace_back ("wheel_to_grit", 25.0f); }
+            if (! drive)
+            {
+                // a gentle tube that only touches the top, at 0 until the wheel moves
+                fp.values.emplace_back ("drv_on", 1.0f); fp.values.emplace_back ("drv_amt", 0.0f); fp.values.emplace_back ("drv_low", 150.0f);
+            }
+            fp.values.emplace_back ("wheel_to_drive", 50.0f);
+            if (filt) fp.values.emplace_back ("wheel_to_filter", 24.0f);
         }
         return v;
     }();

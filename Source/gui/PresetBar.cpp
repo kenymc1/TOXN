@@ -19,7 +19,7 @@ PresetBar::PresetBar (ToxnAudioProcessor& p) : proc (p)
     roll.onClick = [this]
     {
         if (roll.lastMods.isPopupMenu()) { randomMenu(); return; }
-        proc.randomPatch (0);
+        proc.randomPatch (juce::Random::getSystemRandom().nextBool() ? 0 : 1);   // an 808 or a bass, either way
         refresh();
     };
     copy.onClick = [this] { copyMenu(); };
@@ -28,8 +28,8 @@ PresetBar::PresetBar (ToxnAudioProcessor& p) : proc (p)
     prev.setTooltip ("Previous preset.");
     next.setTooltip ("Next preset.");
     saveButton.setTooltip ("Save these settings as your own preset.");
-    roll.setTooltip ("RANDOM: a fresh tearout patch, built from scratch in time with your track. Press again for another, UNDO to go back. "
-                     "Right-click for a clean 808, or to vary a factory preset.");
+    roll.setTooltip ("RANDOM: a fresh 808 or bass, built from scratch. Press again for another, UNDO to go back. "
+                     "Right-click to pick an 808 or a bass, or to vary a factory preset.");
     copy.setTooltip ("Copy this snapshot to another letter.");
     undo.setTooltip ("Undo the last change.");
     redo.setTooltip ("Redo what you undid.");
@@ -66,8 +66,8 @@ void PresetBar::resized()
 void PresetBar::randomMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Fresh tearout patch");
-    m.addItem (2, "Fresh clean 808");
+    m.addItem (2, "Fresh 808");
+    m.addItem (1, "Fresh bass (with the oscillators)");
     m.addItem (3, "Vary a factory preset");
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&roll), [this] (int r)
     {

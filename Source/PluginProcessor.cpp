@@ -6,10 +6,11 @@ using namespace toxn;
 
 static juce::String formatValue (const ParamDef& d, float v)
 {
-    if ((d.id == "grit_clean" || d.id == "mono_below") && v < 0.5f) return "Off";
-    if (d.id == "smp_lowcut" && v < 0.5f) return "Off";
+    if ((d.id == "drv_low" || d.id == "mono_below" || d.id == "smp_lowcut" || d.id == "osc_lowcut") && v < 0.5f) return "Off";
     if (d.unit == "note") return noteName (juce::roundToInt (v));
-    if (d.id == "uni_voices") return v < 1.5f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " voices";
+    if (d.id == "oa_uni" || d.id == "ob_uni") return v < 1.5f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " voices";
+    if (d.id == "squash_amt" && v < 0.5f) return "Off";
+    if (d.unit == "oct") return (v > 0.5f ? "+" : "") + juce::String (juce::roundToInt (v)) + " oct";
     if (d.unit == "%")  return juce::String (juce::roundToInt (v)) + "%";
     if (d.unit == "dB") return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB";
     if (d.unit == "Hz") return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
@@ -71,9 +72,10 @@ ToxnAudioProcessor::ToxnAudioProcessor()
         apvts.getParameter (d.id)->addListener (this);
     }
     for (auto& a : ccMap) a.store (-1);
-    paramIndexFast ("growl");   // builds its lookup table now, not on the audio thread
+    paramIndexFast ("glide");   // builds its lookup table now, not on the audio thread
     factoryWavetables();
     resetMacros();
+    setSimpleView (true);   // a new TOXN opens in SIMPLE
     formats.registerBasicFormats();
     refreshUserPresets();
 }
@@ -141,63 +143,117 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     e.glideMs = v ("glide");
     e.glideAlways = i ("glide_mode") == 1; e.glideCurve = i ("glide_curve");
     e.bendRange = i ("bend");
+
+    e.coreOn = b ("core_on"); e.coreLevel = v ("core_level") * 0.01f;
     e.wave = i ("osc_wave"); e.shape = v ("osc_shape") * 0.01f;
     e.tuneSt = (float) i ("osc_tune") + v ("osc_fine") * 0.01f;
     e.dropSt = v ("drop_amt"); e.dropMs = v ("drop_time");
     e.holdNote = i ("amp_mode") == 1;
     e.attackMs = v ("amp_attack"); e.decayMs = v ("amp_decay"); e.releaseMs = v ("amp_release");
-    e.click = v ("click") * 0.01f; e.sub = v ("sub_level") * 0.01f; e.subDown = i ("sub_oct") == 1;
+    e.click = v ("click") * 0.01f;
     e.body = v ("body") * 0.01f;
 
-    e.gritOn = b ("grit_on"); e.gritMode = i ("grit_order"); e.cleanHz = v ("grit_clean");
-    e.gritXlo = v ("grit_xlo"); e.gritXhi = v ("grit_xhi");
-    for (int k = 0; k < kNumStages; ++k)
+    for (int o = 0; o < 2; ++o)
     {
-        e.gritType[(size_t) k] = i (stageId (k, "type"));
-        e.gritDrive[(size_t) k] = v (stageId (k, "drive")) * 0.01f;
-        e.gritTone[(size_t) k] = v (stageId (k, "tone")) * 0.01f;
-        e.gritBias[(size_t) k] = v (stageId (k, "bias")) * 0.01f;
-        e.gritMix[(size_t) k] = v (stageId (k, "mix")) * 0.01f;
+        auto& op = e.osc[(size_t) o];
+        op.on = b (oscId (o, "on"));
+        op.type = i (oscId (o, "type"));
+        op.table = i (oscId (o, "table"));
+        op.pos = v (oscId (o, "pos")) * 0.01f;
+        op.shape = v (oscId (o, "shape")) * 0.01f;
+        op.pitchSt = 12.0f * (float) i (oscId (o, "oct")) + (float) i (oscId (o, "semi")) + v (oscId (o, "fine")) * 0.01f;
+        op.uni = i (oscId (o, "uni"));
+        op.detune = v (oscId (o, "detune")) * 0.01f;
+        op.level = v (oscId (o, "level")) * 0.01f;
     }
+    e.oscLowCut = v ("osc_lowcut");
+    e.oscDetune = v ("osc_detune") * 0.01f;
+
+    e.subOn = b ("sub_on"); e.subLevel = v ("sub_level") * 0.01f; e.subWave = i ("sub_wave"); e.subOct = i ("sub_oct");
+
+    e.smpOn = b ("smp_on"); e.smpLevelDb = v ("smp_level"); e.smpRoute = i ("smp_route");
+    e.smpFollow = i ("smp_keys") == 0; e.smpRoot = i ("smp_root"); e.smpTune = v ("smp_tune");
+    e.smpHold = i ("smp_mode") == 1; e.smpStart = v ("smp_start") * 0.01f; e.smpLowCut = v ("smp_lowcut");
+
+    e.drvOn = b ("drv_on"); e.drvType = i ("drv_type"); e.drvAmt = v ("drv_amt") * 0.01f;
+    e.drvTone = v ("drv_tone") * 0.01f; e.drvMix = v ("drv_mix") * 0.01f; e.drvLow = v ("drv_low");
 
     e.filtOn = b ("filt_on"); e.filtType = i ("filt_type"); e.filtHz = v ("filt_cutoff");
     e.filtReso = v ("filt_reso") * 0.01f; e.filtDrive = v ("filt_drive") * 0.01f; e.filtKey = v ("filt_key") * 0.01f;
 
-    e.talkOn = b ("talk_on"); e.talkMode = i ("talk_mode");
-    e.vowel = v ("talk_vowel") * 0.01f; e.sizeSt = v ("talk_size"); e.reso = v ("talk_reso") * 0.01f;
-    e.combSt = v ("comb_tune"); e.combFb = v ("comb_fb") * 0.01f; e.talkMix = v ("talk_mix") * 0.01f;
-
-    e.moveOn = b ("move_on"); e.moveRate = i ("move_rate"); e.moveShape = i ("move_shape"); e.moveEachNote = i ("move_retrig") == 1;
-    for (int k = 0; k < kMovePoints; ++k) e.points[(size_t) k] = v (pointId (k)) * 0.01f;
-    e.move2Rate = i ("move2_rate"); e.move2Wave = i ("move2_wave");
+    e.lfoRate = i ("lfo_rate"); e.lfoWave = i ("lfo_wave"); e.lfoEachNote = i ("lfo_retrig") == 1;
     e.envAttackMs = v ("menv_attack"); e.envDecayMs = v ("menv_decay");
-    e.wheelEnv = v ("wheel_to_env") * 0.01f;
     for (int s = 0; s < kModSources; ++s)
         for (int d = 0; d < kModDests; ++d)
         {
-            const auto id = modId (s, d);
-            const bool inSemis = d == kDestPitch || d == kDestFilter || d == kDestComb;
-            e.mod[(size_t) s][(size_t) d] = id.empty() ? 0.0f : v (id) * (inSemis ? 1.0f : 0.01f);
+            const bool inSemis = d == kDestPitch || d == kDestFilter;
+            e.mod[(size_t) s][(size_t) d] = v (modId (s, d)) * (inSemis ? 1.0f : 0.01f);
         }
 
-    e.squashOn = b ("squash_on"); e.squashAmt = v ("squash_amt") * 0.01f; e.squashUp = v ("squash_up") * 0.01f;
-    e.squashTime = v ("squash_time") * 0.01f;
-    e.bandDb = { v ("squash_low"), v ("squash_mid"), v ("squash_high") };
-
-    e.printOn = b ("print_on"); e.printLen = i ("print_len"); e.printLoop = b ("print_loop");
-
-    e.growl = v ("growl") * 0.01f;
-    e.midOn = b ("mid_on"); e.midLevel = v ("mid_level") * 0.01f; e.midRatio = i ("mid_ratio"); e.midFm = v ("mid_fm") * 0.01f; e.midFb = v ("mid_fb") * 0.01f;
-    e.midType = i ("mid_type"); e.wtTable = i ("wt_table"); e.wtPos = v ("wt_pos") * 0.01f; e.wtWarp = v ("wt_warp") * 0.01f;
-    e.postDrive = v ("post_drive") * 0.01f;
-    e.uniVoices = i ("uni_voices"); e.uniDetune = v ("uni_detune") * 0.01f; e.uniSpread = v ("uni_spread") * 0.01f;
-    e.noiseLevel = v ("noise_level") * 0.01f; e.noiseColor = v ("noise_color") * 0.01f;
-    e.mangle = v ("mangle") * 0.01f; e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
+    e.squashAmt = v ("squash_amt") * 0.01f; e.squashStyle = i ("squash_style");
+    e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
-    e.smpOn = b ("smp_on"); e.smpLevelDb = v ("smp_level"); e.smpRoute = i ("smp_route");
-    e.smpFollow = i ("smp_keys") == 0; e.smpRoot = i ("smp_root"); e.smpTune = v ("smp_tune");
-    e.smpHold = i ("smp_mode") == 1; e.smpStart = v ("smp_start") * 0.01f; e.smpLowCut = v ("smp_lowcut");
+
+    applySimple (e, v ("simple_sub") * 0.01f, v ("simple_punch") * 0.01f, v ("simple_length") * 0.01f,
+                 v ("simple_drive") * 0.01f, v ("simple_tone") * 0.01f);
     return e;
+}
+
+void ToxnAudioProcessor::applySimple (EngineParams& e, float sub, float punch, float length, float drive, float tone)
+{
+    sub = juce::jlimit (0.0f, 1.0f, sub); punch = juce::jlimit (0.0f, 1.0f, punch);
+    drive = juce::jlimit (0.0f, 1.0f, drive);
+    const float len = juce::jlimit (-1.0f, 1.0f, (length - 0.5f) * 2.0f), tn = juce::jlimit (-1.0f, 1.0f, (tone - 0.5f) * 2.0f);
+
+    // SUB: the clean sub comes in, the lows go mono and stay out of the drive and the oscillators
+    if (sub > 0.0005f)
+    {
+        e.subLevel = e.subOn ? juce::jlimit (0.0f, 1.0f, e.subLevel + sub * 0.6f) : sub * 0.85f;
+        e.subOn = true;
+        e.monoBelow = std::max (e.monoBelow, 120.0f + sub * 130.0f);
+        e.drvLow = std::max (e.drvLow, sub * 150.0f);
+        e.oscLowCut = std::max (e.oscLowCut, sub * 110.0f);
+    }
+    // PUNCH: more click, a bigger and faster drop, a harder attack
+    if (punch > 0.0005f)
+    {
+        e.click = juce::jlimit (0.0f, 1.0f, e.click + punch * 0.6f);
+        e.dropSt = juce::jlimit (0.0f, 48.0f, e.dropSt + punch * 12.0f);
+        e.dropMs = juce::jlimit (5.0f, 1000.0f, e.dropMs * (1.0f - 0.4f * punch));
+        e.attackMs *= 1.0f - punch;
+    }
+    // LENGTH: shorter to the left, longer to the right (a quarter to four times DECAY)
+    if (std::abs (len) > 0.001f)
+    {
+        e.decayMs = juce::jlimit (50.0f, 10000.0f, e.decayMs * std::exp2 (len * 2.0f));
+        e.releaseMs = juce::jlimit (5.0f, 3000.0f, e.releaseMs * std::exp2 (len * 1.3f));
+    }
+    // DRIVE: warmth up to grit, with the 808's BODY and the clipper
+    if (drive > 0.0005f)
+    {
+        if (! e.drvOn) { e.drvOn = true; e.drvAmt = 0.0f; e.drvMix = 1.0f; e.drvLow = std::max (e.drvLow, 70.0f); }
+        e.drvAmt = juce::jlimit (0.0f, 1.0f, e.drvAmt + drive * 0.8f);
+        e.body = juce::jlimit (0.0f, 1.0f, e.body + drive * 0.4f);
+        if (e.clip == 0 && drive > 0.5f) e.clip = 1;
+    }
+    // TONE: darker to the left (closes a low-pass, turning it on if it's off), brighter to the right
+    if (std::abs (tn) > 0.001f)
+    {
+        if (tn < 0.0f)
+        {
+            if (! e.filtOn) { e.filtOn = true; e.filtType = 0; e.filtHz = 18000.0f; e.filtReso = 0.1f; e.filtDrive = 0.0f; e.filtKey = 0.5f; }
+            e.filtHz = juce::jlimit (30.0f, 18000.0f, e.filtHz * std::exp2 (tn * (e.filtHz > 6000.0f ? 6.5f : 4.0f)));
+            e.filtReso = juce::jlimit (0.0f, 1.0f, e.filtReso - tn * 0.15f);
+            for (auto& o : e.osc) o.level *= 1.0f + tn * 0.5f;
+        }
+        else
+        {
+            if (e.filtOn) e.filtHz = juce::jlimit (30.0f, 18000.0f, e.filtHz * std::exp2 (tn * 3.0f));
+            e.filtReso = juce::jlimit (0.0f, 1.0f, e.filtReso + tn * 0.2f);
+            for (auto& o : e.osc) o.level = std::min (1.0f, o.level * (1.0f + tn * 0.6f));
+            e.shape = juce::jlimit (0.0f, 1.0f, e.shape + tn * 0.3f);
+        }
+    }
 }
 
 void ToxnAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -510,8 +566,8 @@ juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
     if (! folder.createDirectory()) return "Couldn't create the preset folder " + folder.getFullPathName();
     juce::XmlElement xml ("ToxnPreset");
     xml.setAttribute ("name", name);
-    const bool tearout = p ("talk_on")->load() > 0.5f || p ("move_on")->load() > 0.5f;
-    xml.setAttribute ("tag", tearout ? "YOUR TEAROUT" : "YOUR 808");
+    const bool synth = p ("oa_on")->load() > 0.5f || p ("ob_on")->load() > 0.5f;
+    xml.setAttribute ("tag", synth ? "YOUR BASS" : "YOUR 808");
     xml.setAttribute ("version", JucePlugin_VersionString);
     for (const auto& d : paramDefs())
     {
@@ -527,7 +583,9 @@ juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
         se->setAttribute ("name", sd->name);
     }
     if (auto mx = macroTree().createXml()) xml.addChildElement (mx.release());
-    if (auto wt = engine.getUserWavetable(); wt != nullptr && (int) std::lround (p ("wt_table")->load()) == kUserTable)
+    auto usesYours = [this] (int o) { return p (oscId (o, "on"))->load() > 0.5f && (int) std::lround (p (oscId (o, "type"))->load()) == 0
+                                             && (int) std::lround (p (oscId (o, "table"))->load()) == kUserTable; };
+    if (auto wt = engine.getUserWavetable(); wt != nullptr && (usesYours (0) || usesYours (1)))
         if (auto wx = wavetableTree (*wt).createXml()) xml.addChildElement (wx.release());
     const auto file = folder.getChildFile (juce::File::createLegalFileName (name) + ".toxnpreset");
     if (! xml.writeTo (file)) return "Couldn't write " + file.getFullPathName();
@@ -538,7 +596,7 @@ juce::String ToxnAudioProcessor::saveUserPreset (const juce::String& rawName)
 
 void ToxnAudioProcessor::rollPreset()
 {
-    // a random factory preset as a starting point, then its mangling knobs nudged and now and then a GRIT type swapped
+    // a random factory preset as a starting point, then its tone knobs nudged and now and then the DRIVE type swapped
     const auto before = captureValues();
     const auto beforeName = getPresetName();
     const auto& f = factoryPresets();
@@ -549,20 +607,17 @@ void ToxnAudioProcessor::rollPreset()
     const int pick = pool[(size_t) random.nextInt ((int) pool.size())];
     applyPresetValues (f[(size_t) pick].values);
     applyingBulk = true;
-    for (const auto& d : paramDefs())
+    static const char* const knobs[] = { "osc_shape", "drv_amt", "drv_tone", "filt_cutoff", "filt_reso", "oa_pos", "ob_pos",
+                                         "oa_shape", "ob_shape", "oa_detune", "ob_detune", "osc_detune", "body", "click", "squash_amt" };
+    for (auto* id : knobs)
     {
-        if (d.kind != ParamDef::Float) continue;
-        const bool knob = d.id.rfind ("grit", 0) == 0 || d.id.rfind ("talk_", 0) == 0 || d.id.rfind ("comb_", 0) == 0
-                       || d.id.rfind ("move_to", 0) == 0 || d.id == "osc_shape" || d.id == "squash_amt" || d.id == "squash_up";
-        if (! knob) continue;
-        const float range = d.max - d.min;
-        setParamPlain (d.id, juce::jlimit (d.min, d.max, p (d.id)->load() + range * 0.15f * (random.nextFloat() * 2.0f - 1.0f)));
+        const auto* d = findDef (id);
+        if (d == nullptr) continue;
+        const float range = d->max - d->min;
+        setParamPlain (id, juce::jlimit (d->min, d->max, p (id)->load() + range * 0.12f * (random.nextFloat() * 2.0f - 1.0f)));
     }
-    if (random.nextFloat() < 0.5f)
-    {
-        const int k = random.nextInt (kNumStages);
-        setParamPlain (stageId (k, "type"), (float) (1 + random.nextInt ((int) gritTypes().size() - 1)));
-    }
+    if (p ("drv_on")->load() > 0.5f && random.nextFloat() < 0.4f)
+        setParamPlain ("drv_type", (float) random.nextInt ((int) driveTypes().size()));
     applyingBulk = false;
     apvts.state.setProperty ("presetName", juce::String ("ROLL from ") + f[(size_t) pick].name, nullptr);
     pushUndo (before, beforeName);
@@ -628,45 +683,11 @@ void ToxnAudioProcessor::copySnapshotTo (int i)
 }
 
 //==============================================================================
-void ToxnAudioProcessor::setPrint (std::shared_ptr<const PrintData> pd)
-{
-    keepAlive[1] = keepAlive[0];
-    keepAlive[0] = engine.getPrint();
-    engine.setPrint (std::move (pd));
-}
-
-void ToxnAudioProcessor::printSound()
-{
-    const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    auto pd = Engine::renderPrint (readParams(), rate, (double) engine.bpm.load(), engine.getPrint(), engine.getSample(), engine.getUserWavetable());
-    setPrint (pd);
-    if (p ("print_on")->load() < 0.5f) setParamPlain ("print_on", 1.0f);
-}
-
-void ToxnAudioProcessor::clearPrint()
-{
-    setPrint (nullptr);
-    if (p ("print_on")->load() > 0.5f) setParamPlain ("print_on", 0.0f);
-}
-
 void ToxnAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("pluginVersion", JucePlugin_VersionString, nullptr);
     state.removeChild (state.getChildWithName ("PRINT"), nullptr);
-    if (auto pd = engine.getPrint(); pd != nullptr && ! pd->samples.empty())
-    {
-        // the print is kept with the session, as 16-bit samples
-        juce::MemoryBlock mb (pd->samples.size() * sizeof (juce::int16));
-        auto* d = static_cast<juce::int16*> (mb.getData());
-        for (size_t i = 0; i < pd->samples.size(); ++i)
-            d[i] = juce::ByteOrder::swapIfBigEndian ((juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (pd->samples[i] * 32767.0f)));
-        juce::ValueTree pt ("PRINT");
-        pt.setProperty ("rate", pd->sampleRate, nullptr);
-        pt.setProperty ("layers", pd->layers, nullptr);
-        pt.setProperty ("data", mb.toBase64Encoding(), nullptr);
-        state.appendChild (pt, nullptr);
-    }
     state.removeChild (state.getChildWithName ("SAMPLE"), nullptr);
     if (auto sd = engine.getSample(); sd != nullptr && ! sd->samples.empty())
     {
@@ -697,22 +718,13 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml (*xml);
-            auto pt = tree.getChildWithName ("PRINT");
-            std::shared_ptr<PrintData> pd;
-            if (pt.isValid())
+            // PRINT left TOXN in 0.5: a set that has one just drops it
+            if (auto pt = tree.getChildWithName ("PRINT"); pt.isValid()) tree.removeChild (pt, nullptr);
+            // and the tearout controls it had (GRIT, TALK, MOVE, MANGLE...) aren't carried along
+            for (int i = tree.getNumChildren(); --i >= 0;)
             {
-                juce::MemoryBlock mb;
-                if (mb.fromBase64Encoding (pt.getProperty ("data").toString()) && mb.getSize() >= 2)
-                {
-                    pd = std::make_shared<PrintData>();
-                    pd->sampleRate = (double) pt.getProperty ("rate", 48000.0);
-                    pd->layers = (int) pt.getProperty ("layers", 1);
-                    const auto* d = static_cast<const juce::int16*> (mb.getData());
-                    pd->samples.resize (mb.getSize() / sizeof (juce::int16));
-                    for (size_t i = 0; i < pd->samples.size(); ++i)
-                        pd->samples[i] = (float) juce::ByteOrder::swapIfBigEndian (d[i]) / 32767.0f;
-                }
-                tree.removeChild (pt, nullptr);
+                const auto c = tree.getChild (i);
+                if (c.hasType ("PARAM") && findDef (c.getProperty ("id").toString().toStdString()) == nullptr) tree.removeChild (i, nullptr);
             }
             auto st = tree.getChildWithName ("SAMPLE");
             std::shared_ptr<SampleData> sd;
@@ -741,8 +753,15 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
             const auto mt = tree.getChildWithName ("MACROS");
             if (mt.isValid()) { loadMacroTree (mt); tree.removeChild (mt, nullptr); }
             else resetMacros();   // a set saved before 0.4: the standard assignments (the macros sit at 0, so nothing changes)
+            // a set saved before 0.5 is the tearout TOXN: it opens in FULL with its 808 as it was
+            const bool before05 = ! tree.hasProperty ("uiView");
             apvts.replaceState (tree);
-            setPrint (pd);
+            if (before05)
+            {
+                // the 808 is always on in 0.4 and its sub was one knob: carry that over
+                if (p ("sub_level")->load() > 0.5f) setParamPlain ("sub_on", 1.0f);
+                setSimpleView (false);
+            }
             setSampleData (sd);
             setUserWavetable (wt);
             undoStack.clear(); redoStack.clear();
@@ -852,6 +871,7 @@ float flatness (const std::vector<float>& x, double sr)
 
 void ToxnAudioProcessor::randomPatch (int kind)
 {
+    // kind 0: a bass (OSC A and B over the 808), kind 1: an 808
     const auto before = captureValues();
     const auto beforeName = getPresetName();
     const auto& defs = paramDefs();
@@ -870,9 +890,9 @@ void ToxnAudioProcessor::randomPatch (int kind)
             return w.begin()->first;
         };
         // everything that shapes the sound starts from its default, then gets rolled. What you play with stays yours:
-        // MONO/POLY, glide, bend, tune, output, PRINT and your SAMPLE.
-        static const char* const keep[] = { "voice_mode", "glide", "bend", "osc_tune", "osc_fine", "out_gain", "print_on", "print_len",
-                                            "print_loop", "mono_below", "clip" };
+        // MONO/POLY, glide, bend, tune, output and your SAMPLE.
+        static const char* const keep[] = { "voice_mode", "glide", "glide_mode", "glide_curve", "bend", "osc_tune", "osc_fine",
+                                            "out_gain", "mono_below", "clip" };
         for (size_t k = 0; k < defs.size(); ++k)
         {
             const auto& id = defs[k].id;
@@ -880,164 +900,103 @@ void ToxnAudioProcessor::randomPatch (int kind)
             for (auto* x : keep) kept = kept || id == x;
             if (! kept) v[k] = defs[k].def;
         }
-        for (int s = 0; s < kModSources; ++s)
-            for (int dd = 0; dd < kModDests; ++dd)
-                if (auto id = modId (s, dd); ! id.empty()) set (id, 0.0f);
 
-        // ---- 808 core
-        set ("osc_wave", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.0f }, { 3, 2.0f }, { 4, 2.0f } }));
-        set ("osc_shape", rnd (0, kind == 0 ? 60 : 35));
+        // ---- 808
+        set ("core_on", 1.0f);
+        set ("osc_wave", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.0f }, { 3, 1.0f }, { 4, 2.0f } }));
+        set ("osc_shape", rnd (0, kind == 1 ? 45 : 30));
         set ("drop_amt", chance (0.25f) ? 0.0f : rnd (5, 24));
         set ("drop_time", rnd (35, 160));
         set ("click", rnd (0, 45));
-        set ("sub_level", kind == 0 ? rnd (10, 45) : (chance (0.4f) ? rnd (5, 30) : 0.0f));
-        set ("sub_oct", chance (0.2f) ? 1.0f : 0.0f);
+        set ("body", chance (0.4f) ? rnd (5, 40) : 0.0f);
         set ("amp_attack", rnd (0, 4));
         set ("amp_release", rnd (60, 300));
         if (kind == 0 && chance (0.55f)) { set ("amp_mode", 1.0f); set ("amp_decay", rnd (1500, 4000)); }
-        else { set ("amp_mode", 0.0f); set ("amp_decay", rnd (kind == 0 ? 900.0f : 500.0f, 3200)); }
+        else { set ("amp_mode", 0.0f); set ("amp_decay", rnd (kind == 1 ? 900.0f : 500.0f, 3200)); }
+
+        // ---- SUB
+        if (chance (kind == 1 ? 0.35f : 0.55f))
+        {
+            set ("sub_on", 1.0f); set ("sub_level", rnd (30, 75));
+            set ("sub_wave", (float) pick ({ { 0, 4.0f }, { 1, 1.0f }, { 2, 1.0f } }));
+            set ("sub_oct", (float) pick ({ { 1, 3.0f }, { 0, 1.0f } }));
+        }
 
         if (kind == 1)
         {
-            // a clean 808: now and then a little tube warmth, nothing else
-            if (chance (0.35f))
+            set ("core_level", rnd (75, 95));
+            // an 808: now and then some drive, a touch of filter
+            if (chance (0.5f))
             {
-                set ("grit_on", 1.0f); set ("grit_order", 0.0f);
-                set (stageId (0, "type"), 1.0f); set (stageId (0, "drive"), rnd (15, 45)); set (stageId (0, "mix"), rnd (50, 100));
-                set (stageId (1, "type"), 0.0f); set (stageId (2, "type"), 0.0f);
-                set ("grit_clean", rnd (60, 120));
+                set ("drv_on", 1.0f);
+                set ("drv_type", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 5, 2.0f }, { 4, 1.0f }, { 2, 1.0f }, { 3, 0.5f } }));
+                set ("drv_amt", rnd (15, 70)); set ("drv_tone", rnd (-20, 30)); set ("drv_low", rnd (60, 150));
             }
-            set ("mangle", 50.0f); set ("growl", 0.0f); set ("width", rnd (0, 20));
+            if (chance (0.25f)) { set ("filt_on", 1.0f); set ("filt_cutoff", std::exp2 (rnd (std::log2 (900.0f), std::log2 (6000.0f)))); set ("filt_reso", rnd (5, 35)); }
+            if (chance (0.5f)) set ("squash_amt", rnd (20, 60));
             return;
         }
 
-        // ---- LAYER: the FM growl the mangler chews on
-        if (chance (0.85f))
+        // ---- OSC A and B
+        set ("core_level", rnd (40, 85));
+        const int style = pick ({ { 0, 3.0f }, { 1, 3.0f }, { 2, 2.0f } });   // 0 reese, 1 saw/square bass, 2 table bass
+        for (int o = 0; o < 2; ++o)
         {
-            set ("mid_on", 1.0f);
-            set ("mid_level", rnd (60, 95)); set ("mid_ratio", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.5f }, { 3, 2.0f } }));
-            set ("mid_fm", rnd (15, 55)); set ("mid_fb", rnd (5, 45));
-            if (chance (0.4f)) { set ("uni_voices", (float) (3 + random.nextInt (3))); set ("uni_detune", rnd (8, 35)); set ("uni_spread", rnd (30, 75)); }
-            if (chance (0.2f)) { set ("noise_level", rnd (5, 22)); set ("noise_color", rnd (25, 80)); }
+            const bool on = o == 0 || style == 0 || chance (0.55f);
+            set (oscId (o, "on"), on ? 1.0f : 0.0f);
+            if (! on) continue;
+            const int type = style == 2 ? (o == 0 ? 0 : pick ({ { 0, 2.0f }, { 1, 2.0f }, { 2, 1.0f } }))
+                           : style == 0 ? pick ({ { 1, 4.0f }, { 0, 2.0f } })
+                                        : pick ({ { 1, 3.0f }, { 2, 3.0f }, { 3, 1.0f }, { 0, 1.0f } });
+            set (oscId (o, "type"), (float) type);
+            set (oscId (o, "table"), (float) random.nextInt (kNumFactoryTables));
+            set (oscId (o, "pos"), rnd (0, 100));
+            set (oscId (o, "shape"), chance (0.4f) ? rnd (10, 60) : 0.0f);
+            set (oscId (o, "oct"), (float) pick ({ { 0, 4.0f }, { -1, 2.0f }, { 1, 1.0f } }));
+            set (oscId (o, "semi"), o == 1 && chance (0.15f) ? 7.0f : 0.0f);
+            set (oscId (o, "fine"), o == 1 ? rnd (3, 18) * (chance (0.5f) ? 1.0f : -1.0f) : 0.0f);
+            const bool uni = style == 0 ? chance (0.7f) : chance (0.35f);
+            set (oscId (o, "uni"), uni ? (float) (2 + random.nextInt (4)) : 1.0f);
+            set (oscId (o, "detune"), rnd (8, 45));
+            set (oscId (o, "level"), rnd (55, 85));
         }
+        set ("osc_detune", style == 0 ? rnd (25, 70) : rnd (0, 30));
+        set ("osc_lowcut", chance (0.6f) ? rnd (60, 160) : 0.0f);
 
-        // ---- GRIT
-        set ("grit_on", 1.0f);
-        set ("grit_clean", rnd (70, 150));
-        const int order = pick ({ { 0, 5.0f }, { 2, 3.0f }, { 1, 2.0f } });
-        set ("grit_order", (float) order);
-        // types: 1 tube, 2 hard clip, 3 wavefolder, 4 bitcrush, 5 rectify, 6 asym, 7 fuzz
-        for (int k = 0; k < kNumStages; ++k)
+        // ---- DRIVE
+        if (chance (0.75f))
         {
-            int type;
-            if (order == 2)
-                type = k == 0 ? pick ({ { 1, 3.0f }, { 6, 2.0f }, { 0, 1.0f } })
-                     : k == 1 ? pick ({ { 3, 3.0f }, { 7, 3.0f }, { 2, 2.0f }, { 6, 1.0f } })
-                              : pick ({ { 2, 2.0f }, { 4, 1.0f }, { 5, 1.0f }, { 0, 2.0f } });
-            else
-                type = k == 0 ? pick ({ { 3, 3.0f }, { 7, 2.0f }, { 1, 2.0f }, { 6, 1.0f } })
-                     : pick ({ { 0, 3.0f }, { 1, 2.0f }, { 2, 2.0f }, { 3, 1.0f }, { 7, 1.0f }, { 5, 1.0f }, { 4, 0.6f } });
-            set (stageId (k, "type"), (float) type);
-            set (stageId (k, "drive"), type == 4 ? rnd (15, 40) : rnd (25, 70));
-            set (stageId (k, "tone"), rnd (-30, 35));
-            set (stageId (k, "bias"), chance (0.4f) ? rnd (-35, 35) : 0.0f);
-            set (stageId (k, "mix"), rnd (60, 100));
+            set ("drv_on", 1.0f);
+            set ("drv_type", (float) random.nextInt ((int) driveTypes().size()));
+            set ("drv_amt", rnd (20, 75)); set ("drv_tone", rnd (-25, 30)); set ("drv_mix", rnd (60, 100)); set ("drv_low", rnd (70, 160));
         }
 
         // ---- FILTER
-        const bool filt = chance (0.55f);
+        const bool filt = chance (0.7f);
         if (filt)
         {
             set ("filt_on", 1.0f);
-            set ("filt_type", (float) pick ({ { 0, 4.0f }, { 1, 3.0f }, { 3, 1.0f }, { 2, 0.5f } }));
-            set ("filt_cutoff", std::exp2 (rnd (std::log2 (500.0f), std::log2 (3500.0f))));
-            set ("filt_reso", rnd (20, 65)); set ("filt_drive", rnd (10, 50)); set ("filt_key", rnd (30, 80));
+            set ("filt_type", (float) pick ({ { 0, 6.0f }, { 1, 1.0f }, { 3, 0.5f } }));
+            set ("filt_cutoff", std::exp2 (rnd (std::log2 (350.0f), std::log2 (3500.0f))));
+            set ("filt_reso", rnd (10, 60)); set ("filt_drive", rnd (0, 40)); set ("filt_key", rnd (30, 80));
         }
 
-        // ---- TALK
-        const bool talk = chance (0.75f);
-        if (talk)
+        // ---- MOD: a slow move or a wobble, and the MOD envelope on the filter
+        if (chance (0.55f))
         {
-            set ("talk_on", 1.0f);
-            set ("talk_mode", (float) pick ({ { 0, 3.0f }, { 2, 2.0f }, { 1, 1.0f } }));
-            set ("talk_vowel", rnd (0, 100)); set ("talk_size", rnd (-4, 4)); set ("talk_reso", rnd (40, 80));
-            set ("comb_tune", (float) pick ({ { 12, 3.0f }, { 7, 1.0f }, { 19, 1.0f }, { 24, 1.0f }, { -12, 0.5f } }));
-            set ("comb_fb", rnd (35, 80)); set ("talk_mix", rnd (60, 100));
-            set ("post_drive", rnd (15, 50));
+            set ("lfo_rate", (float) pick ({ { 0, 2.0f }, { 1, 2.0f }, { 2, 2.0f }, { 3, 2.0f }, { 4, 1.0f } }));
+            set ("lfo_wave", (float) pick ({ { 0, 4.0f }, { 1, 2.0f }, { 2, 1.0f }, { 3, 1.0f }, { 4, 0.5f } }));
+            set ("lfo_retrig", chance (0.3f) ? 1.0f : 0.0f);
+            if (filt && chance (0.7f)) set (modId (kSrcLfo, kDestFilter), rnd (8, 36));
+            else set (modId (kSrcLfo, kDestPos), rnd (20, 60));
+            if (chance (0.3f)) set (modId (kSrcLfo, kDestDetune), rnd (15, 45));
         }
+        if (filt && chance (0.45f)) { set ("menv_decay", rnd (150, 900)); set (modId (kSrcEnv, kDestFilter), rnd (12, 40)); }
+        set (modId (kSrcWheel, kDestFilter), 24.0f);
 
-        // ---- MOVE: a drawn wobble in time with the track, and where it goes
-        set ("move_on", 1.0f);
-        set ("move_rate", (float) pick ({ { 2, 3.0f }, { 3, 3.0f }, { 6, 2.0f }, { 1, 1.0f }, { 5, 1.0f }, { 4, 1.0f } }));
-        const int lines = pick ({ { 0, 5.0f }, { 1, 2.0f }, { 2, 2.0f } });
-        set ("move_shape", (float) lines);
-        set ("move_retrig", chance (0.3f) ? 1.0f : 0.0f);
-        auto shape = [&] (int which, int i) -> float
-        {
-            const float x = (float) i / (float) kMovePoints;
-            switch (which)
-            {
-                case 0: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x);          // one wub
-                case 1: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x * 2.0f);   // two
-                case 2: return 50.0f - 50.0f * std::cos (juce::MathConstants<float>::twoPi * x * 4.0f);   // a trill
-                case 3: return 100.0f * (1.0f - std::fmod (x * 2.0f, 1.0f));                               // falling saws
-                case 4: return 100.0f * std::fmod (x * 2.0f, 1.0f);                                        // rising saws
-                case 5: return x < 0.2f ? x * 500.0f : 100.0f * std::exp (-(x - 0.2f) * 4.0f);             // a yoi: up fast, fall slow
-                default: return (float) (random.nextInt (5) * 25);                                          // steps
-            }
-        };
-        const int a = random.nextInt (7);
-        const int b = chance (0.3f) ? random.nextInt (7) : a;   // sometimes the second half does something else
-        for (int i = 0; i < kMovePoints; ++i)
-            set (pointId (i), shape (i < kMovePoints / 2 ? a : b, i));
-        if (a == 6 || b == 6) set ("move_shape", 2.0f);
-
-        // where MOVE goes: two or three places that suit what is switched on
-        std::vector<std::pair<int, float>> dests;
-        if (talk) dests.push_back ({ kDestVowel, 4.0f });
-        if (filt) dests.push_back ({ kDestFilter, 4.0f });
-        dests.push_back ({ kDestGrowl, 2.5f });
-        dests.push_back ({ kDestGrit, 2.0f });
-        if (v[(size_t) paramIndex ("mid_on")] > 0.5f) dests.push_back ({ kDestShape, 2.0f });
-        if (talk && v[(size_t) paramIndex ("talk_mode")] > 0.5f) dests.push_back ({ kDestComb, 1.0f });
-        const int nDest = 2 + (chance (0.4f) ? 1 : 0);
-        for (int k = 0; k < nDest && ! dests.empty(); ++k)
-        {
-            float total = 0.0f; for (auto& x : dests) total += x.second;
-            float r = random.nextFloat() * total; size_t idx = 0;
-            for (; idx < dests.size() - 1; ++idx) if ((r -= dests[idx].second) <= 0.0f) break;
-            const int dd = dests[idx].first;
-            dests.erase (dests.begin() + (long) idx);
-            switch (dd)
-            {
-                case kDestVowel:  set (modId (0, dd), (chance (0.8f) ? 1.0f : -1.0f) * rnd (40, 90)); break;
-                case kDestFilter: set (modId (0, dd), rnd (12, 42)); break;
-                case kDestGrowl:  set (modId (0, dd), rnd (30, 75)); break;
-                case kDestGrit:   set (modId (0, dd), rnd (20, 55)); break;
-                case kDestShape:  set (modId (0, dd), rnd (20, 55)); break;
-                case kDestComb:   set (modId (0, dd), rnd (-12, 12)); break;
-                default: break;
-            }
-        }
-        if (chance (0.25f)) set (modId (0, kDestChop), rnd (30, 80));
-        if (chance (0.35f))   // MOVE 2 adds a second, faster movement on top
-        {
-            set ("move2_rate", (float) pick ({ { 4, 2.0f }, { 3, 2.0f }, { 7, 1.0f } }));
-            set ("move2_wave", (float) random.nextInt (6));
-            set (modId (3, talk ? kDestVowel : kDestGrowl), rnd (15, 40));
-        }
-        if (chance (0.3f)) { set ("menv_decay", rnd (150, 900)); set (modId (1, filt ? kDestFilter : kDestGrowl), filt ? rnd (12, 36) : rnd (25, 60)); }
-
-        // ---- SQUASH and MASTER
-        if (chance (0.8f))
-        {
-            set ("squash_on", 1.0f);
-            set ("squash_amt", rnd (40, 80)); set ("squash_up", rnd (30, 70)); set ("squash_time", rnd (20, 60));
-            set ("squash_low", rnd (-2, 2)); set ("squash_mid", rnd (-2, 3)); set ("squash_high", rnd (-4, 2));
-        }
-        set ("growl", chance (0.5f) ? rnd (0, 45) : 0.0f);
-        set ("mangle", rnd (40, 60));
-        set ("width", rnd (20, 60));
+        // ---- SQUASH and width
+        if (chance (0.7f)) { set ("squash_amt", rnd (25, 70)); set ("squash_style", (float) random.nextInt (3)); }
+        set ("width", rnd (20, 70));
     };
 
     // roll, render a short note, keep the first one that sounds like something (or the best of the tries)
@@ -1049,21 +1008,21 @@ void ToxnAudioProcessor::randomPatch (int kind)
         Values v = captureValues();
         build (v);
         auto prm = paramsFrom ([&] (const std::string& id) { return v[(size_t) paramIndex (id)]; });
-        prm.printOn = false; prm.smpOn = false; prm.printLen = 0;
-        auto pd = Engine::renderPrint (prm, rate, (double) engine.bpm.load(), nullptr, nullptr);
-        double sq = 0.0; float pk = 0.0f; bool finite = true;
-        for (auto x : pd->samples) { if (! std::isfinite (x)) { finite = false; break; } sq += (double) x * x; pk = std::max (pk, std::abs (x)); }
-        if (! finite || pd->samples.empty()) continue;
-        const float rmsDb = juce::Decibels::gainToDecibels ((float) std::sqrt (sq / (double) pd->samples.size()), -120.0f);
-        const float flat = kind == 0 ? flatness (pd->samples, rate) : 0.0f;
-        // loud enough to hear, not plain noise
-        const float score = -std::max (0.0f, -30.0f - rmsDb) - 60.0f * std::max (0.0f, flat - 0.25f);
+        prm.smpOn = false;
+        const auto out = Engine::renderNote (prm, rate, (double) engine.bpm.load(), 36, 1.2, nullptr, engine.getUserWavetable());
+        double sq = 0.0; bool finite = ! out.empty();
+        for (auto x : out) { if (! std::isfinite (x)) { finite = false; break; } sq += (double) x * x; }
+        if (! finite) continue;
+        const float rmsDb = juce::Decibels::gainToDecibels ((float) std::sqrt (sq / (double) out.size()), -120.0f);
+        const float flat = flatness (out, rate);
+        // loud enough to hear, not plain noise, not too loud
+        const float score = -std::max (0.0f, -30.0f - rmsDb) - std::max (0.0f, rmsDb + 4.0f) - 60.0f * std::max (0.0f, flat - 0.25f);
         if (score > bestScore) { bestScore = score; best = v; }
         if (score >= 0.0f) break;
     }
     if (best.empty()) return;
     applyValues (best, true);
-    apvts.state.setProperty ("presetName", juce::String (kind == 0 ? "RANDOM Tearout " : "RANDOM 808 ") + juce::String (++randomCount), nullptr);
+    apvts.state.setProperty ("presetName", juce::String (kind == 0 ? "RANDOM Bass " : "RANDOM 808 ") + juce::String (++randomCount), nullptr);
     pushUndo (before, beforeName);
 }
 
@@ -1107,7 +1066,7 @@ void ToxnAudioProcessor::setUserWavetable (std::shared_ptr<const Wavetable> wt)
     engine.setUserWavetable (std::move (wt));
 }
 
-juce::String ToxnAudioProcessor::loadWavetableFile (const juce::File& f)
+juce::String ToxnAudioProcessor::loadWavetableFile (const juce::File& f, int osc)
 {
     if (! f.existsAsFile()) return "Couldn't find " + f.getFullPathName();
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
@@ -1129,15 +1088,16 @@ juce::String ToxnAudioProcessor::loadWavetableFile (const juce::File& f)
     auto wt = makeWavetable (std::move (raw), frames, f.getFileNameWithoutExtension(), f.getFullPathName());
     if (wt == nullptr) return "Couldn't make a wavetable from " + f.getFileName();
     setUserWavetable (wt);
-    if ((int) std::lround (p ("wt_table")->load()) != kUserTable) setParamPlain ("wt_table", (float) kUserTable);
-    if (p ("mid_type")->load() < 0.5f) setParamPlain ("mid_type", 1.0f);
-    if (p ("mid_on")->load() < 0.5f) setParamPlain ("mid_on", 1.0f);
+    osc = juce::jlimit (0, 1, osc);
+    if ((int) std::lround (p (oscId (osc, "table"))->load()) != kUserTable) setParamPlain (oscId (osc, "table"), (float) kUserTable);
+    if (p (oscId (osc, "type"))->load() > 0.5f) setParamPlain (oscId (osc, "type"), 0.0f);
+    if (p (oscId (osc, "on"))->load() < 0.5f) setParamPlain (oscId (osc, "on"), 1.0f);
     return {};
 }
 
-std::shared_ptr<const Wavetable> ToxnAudioProcessor::currentWavetable() const
+std::shared_ptr<const Wavetable> ToxnAudioProcessor::currentWavetable (int osc) const
 {
-    const int t = (int) std::lround (p ("wt_table")->load());
+    const int t = (int) std::lround (p (oscId (juce::jlimit (0, 1, osc), "table"))->load());
     if (t >= kUserTable)
         if (auto u = engine.getUserWavetable()) return u;
     return factoryWavetables()[(size_t) juce::jlimit (0, kNumFactoryTables - 1, t)];
@@ -1230,10 +1190,10 @@ void ToxnAudioProcessor::loadMacroTree (const juce::ValueTree& t)
 void ToxnAudioProcessor::resetMacros()
 {
     for (auto& mm : macros) for (auto& s : mm) { s.param = -1; s.depth = 0.0f; }
-    // 1 GROWL, 2 MANGLE, 3 TALK, 4 TONE
-    assignMacro (0, "growl", 0.7f);      assignMacro (0, "body", 0.25f);
-    assignMacro (1, "mangle", 0.4f);     assignMacro (1, "grit1_drive", 0.35f);
-    assignMacro (2, "talk_vowel", 0.8f); assignMacro (2, "comb_tune", 0.25f);
-    assignMacro (3, "filt_cutoff", 0.45f); assignMacro (3, "wt_pos", 0.7f); assignMacro (3, "mid_fm", 0.4f);
+    // 1 TONE, 2 DIRT, 3 WIDTH, 4 WOBBLE
+    assignMacro (0, "filt_cutoff", 0.45f); assignMacro (0, "oa_pos", 0.6f); assignMacro (0, "ob_pos", 0.6f);
+    assignMacro (1, "drv_amt", 0.6f);      assignMacro (1, "body", 0.3f);
+    assignMacro (2, "osc_detune", 0.7f);   assignMacro (2, "width", 0.4f);
+    assignMacro (3, "lfo_to_filter", 0.25f); assignMacro (3, "lfo_to_pos", 0.2f);
     ++macroChanges;
 }
