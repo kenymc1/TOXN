@@ -14,7 +14,7 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
       glide (p.apvts, "glide", "GLIDE"), bend (p.apvts, "bend", "BEND"), output (p.apvts, "out_gain", "OUTPUT"),
       presetBar (p), display (p), notePanel (p),
       viewBar (p, [this] (bool simple) { setSimple (simple); }),
-      soundRow (p), simpleKnobs (p), masterTall (p, true),
+      soundRow (p), shapeKnobs (p), outputStrip (p),
       tiles (p, [this] (int m) { setMacrosShown (false); selectModule (m); }),
       macroPanel (p), master (p, false), core (p),
       modStrip (p, [this] { setSimple (false); setMacrosShown (false); selected = -1; selectModule (kMod); }),
@@ -40,10 +40,11 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     macrosButton.setTooltip ("MACROS: four knobs that each turn up to eight others at once. Right-click any knob to put it on a macro.");
     macrosButton.onClick = [this] { setMacrosShown (! macrosShown); };
     for (juce::Component* c : std::initializer_list<juce::Component*> { &voice, &glide, &bend, &output, &presetBar, &display, &notePanel,
-                                                                         &viewBar, &playRow, &themePicker, &keysToggle, &dragOut, &macrosButton })
+                                                                         &viewBar, &themePicker, &keysToggle, &dragOut, &macrosButton })
         board.addAndMakeVisible (c);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &simpleKnobs, &masterTall, &tiles, &master, &core, &modStrip })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &shapeKnobs, &outputStrip, &tiles, &master, &core, &modStrip, &playRow })
         board.addChildComponent (c);
+    shapeKnobs.learning = [this] { return outputStrip.learningStep(); };
     keyTray.setLookAndFeel (&lnf);
     addChildComponent (keyTray);
     keysToggle.onClick = [this] { setKeysShown (! keysShown); };
@@ -67,9 +68,9 @@ ToxnAudioProcessorEditor::ToxnAudioProcessorEditor (ToxnAudioProcessor& p)
     notePanel.setBounds (708, 114, 276, 118);
     viewBar.setBounds (16, 242, 968, 26);
     // SIMPLE
-    soundRow.setBounds (16, 276, 968, 80);
-    simpleKnobs.setBounds (16, 364, 684, 307);
-    masterTall.setBounds (708, 364, 276, 307);
+    soundRow.setBounds (16, 276, 968, 116);
+    shapeKnobs.setBounds (16, 400, 968, 264);
+    outputStrip.setBounds (16, 672, 968, 108);
     // FULL: the tiles, the module editors and 808 CORE were drawn for the old board, so they are shifted down it
     tiles.shiftY = 36.0f;
     tiles.setBounds (16, 276, 968, 58);
@@ -152,8 +153,8 @@ void ToxnAudioProcessorEditor::setSimple (bool simple)
     if (simple == simpleShown) return;
     simpleShown = simple;
     if (proc.isSimpleView() != simple) proc.setSimpleView (simple);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &simpleKnobs, &masterTall }) c->setVisible (simple);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &tiles, &master, &core, &modStrip }) c->setVisible (! simple);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &soundRow, &shapeKnobs, &outputStrip }) c->setVisible (simple);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &tiles, &master, &core, &modStrip, &playRow }) c->setVisible (! simple);
     macroPanel.setVisible (! simple && macrosShown);
     for (int i = 0; i < kNumModules; ++i) editors[(size_t) i]->setVisible (! simple && i == selected && ! macrosShown);
     if (simple && macrosShown) setMacrosShown (false);
@@ -207,16 +208,16 @@ void ToxnAudioProcessorEditor::timerCallback()
     display.update();
     notePanel.update();
     viewBar.update();
-    playRow.update();
     dragOut.update();
     if (simpleShown)
     {
+        outputStrip.update();
         soundRow.update();
-        simpleKnobs.update();
-        masterTall.update();
+        shapeKnobs.update();
     }
     else
     {
+        playRow.update();
         tiles.update();
         master.update();
         modStrip.update();
@@ -239,7 +240,7 @@ void ToxnAudioProcessorEditor::timerCallback()
     else
         i = hoverText();
     if (i.isEmpty())
-        i = simpleShown ? "SIMPLE: each big knob moves several settings at once. Tap FULL to fine tune, nothing you set here is lost."
+        i = simpleShown ? "SIMPLE: pick an 808, then shape it with the eight big knobs, the same 8 as your S49. Tap FULL for every setting, nothing you set here is lost."
                         : "Play TOXN from a MIDI clip. Overlap notes and it glides. Right-click any control to MIDI learn it.";
     if (t1 != tempoText || sync != tempoSync || i != info)
     {

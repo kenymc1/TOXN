@@ -28,7 +28,7 @@ inline const std::vector<FactoryPreset>& factoryPresets()
 {
     static const std::vector<FactoryPreset> list = []
     {
-        // shorthand for the oscillators: drv types 0 Tube 1 Hard Clip 2 Fold 3 Bitcrush 4 Asym 5 Fuzz;
+        // shorthand for the oscillators: drv types 0 Tube 1 Hard Clip 2 Fold 3 Bitcrush 4 Grit 5 Fuzz 6 Tape;
         // osc types 0 Table 1 Saw 2 Square 3 Triangle 4 Sine; tables 0 Warm Saw 1 Hollow 2 Organ 3 Reso Saw 4 Pulse 5 Grind 6 Vocal 7 Fold 8 Metal;
         // LFO rates 0 1 Bar 1 1/2 2 1/4 3 1/8 4 1/8 T 5 1/16
         std::vector<FactoryPreset> v;
@@ -44,7 +44,7 @@ inline const std::vector<FactoryPreset>& factoryPresets()
         v.push_back ({ "Knock", "CLEAN 808", "HARD KNOCK", { { "body", 30 },
             { "amp_decay", 650 }, { "drop_amt", 18 }, { "drop_time", 40 }, { "click", 60 }, { "osc_shape", 35 }, { "clip", 2 } } });
         v.push_back ({ "Long Glide", "CLEAN 808", "SLIDE BETWEEN NOTES", { { "body", 30 },
-            { "amp_mode", 1 }, { "amp_release", 260 }, { "glide", 160 }, { "drop_amt", 7 }, { "drop_time", 80 }, { "osc_shape", 12 }, { "click", 15 } } });
+            { "amp_sustain", 100 }, { "amp_release", 260 }, { "glide", 160 }, { "drop_amt", 7 }, { "drop_time", 80 }, { "osc_shape", 12 }, { "click", 15 } } });
         v.push_back ({ "Square Bounce", "CLEAN 808", "BOUNCY + BRIGHT", {
             { "osc_wave", 2 }, { "osc_shape", 30 }, { "amp_decay", 900 }, { "drop_amt", 10 }, { "drop_time", 50 }, { "click", 30 },
             { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
@@ -78,38 +78,38 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "amp_decay", 700 }, { "drop_amt", 20 }, { "drop_time", 38 }, { "click", 65 }, { "osc_shape", 40 },
             { "drv_on", 1 }, { "drv_type", 1 }, { "drv_amt", 40 }, { "drv_low", 60 }, { "squash_amt", 45 }, { "squash_style", 2 }, { "clip", 2 } } });
         v.push_back ({ "Overdriven Glide", "DIRTY 808", "DIRTY SLIDES", { { "body", 40 },
-            { "amp_mode", 1 }, { "amp_release", 240 }, { "glide", 150 }, { "drop_amt", 6 }, { "osc_shape", 35 },
+            { "amp_sustain", 100 }, { "amp_release", 240 }, { "glide", 150 }, { "drop_amt", 6 }, { "osc_shape", 35 },
             { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 55 }, { "drv_low", 90 } } });
 
         // ---------------------------------------------------------------- SUB
         v.push_back ({ "Pure Sub", "SUB", "SINE SUB", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 150 }, { "click", 0 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 150 }, { "click", 0 },
             { "sub_on", 1 }, { "sub_level", 85 }, { "sub_oct", 0 }, { "mono_below", 250 } } });
         v.push_back ({ "Warm Sub", "SUB", "WARM SINE", { { "body", 25 },
-            { "drop_amt", 2 }, { "amp_mode", 1 }, { "amp_release", 160 }, { "click", 5 }, { "osc_shape", 10 },
+            { "drop_amt", 2 }, { "amp_sustain", 100 }, { "amp_release", 160 }, { "click", 5 }, { "osc_shape", 10 },
             { "sub_on", 1 }, { "sub_level", 50 }, { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 20 }, { "drv_low", 60 } } });
         v.push_back ({ "Sub Click", "SUB", "SUB + CLICK", {
             { "drop_amt", 3 }, { "amp_decay", 1800 }, { "click", 55 },
             { "sub_on", 1 }, { "sub_level", 70 }, { "sub_oct", 0 } } });
         v.push_back ({ "Triangle Sub", "SUB", "SOFT EDGE", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 140 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 140 },
             { "sub_on", 1 }, { "sub_level", 85 }, { "sub_wave", 1 }, { "sub_oct", 0 } } });
         v.push_back ({ "Garage Sub", "SUB", "UK GARAGE", { { "body", 20 },
             { "osc_wave", 1 }, { "drop_amt", 5 }, { "drop_time", 40 }, { "amp_decay", 600 }, { "amp_release", 80 }, { "click", 20 },
             { "sub_on", 1 }, { "sub_level", 55 }, { "sub_wave", 2 }, { "sub_oct", 0 }, { "glide", 70 } } });
         v.push_back ({ "Long Sub", "SUB", "HELD SUB", {
-            { "drop_amt", 4 }, { "amp_mode", 1 }, { "amp_release", 400 }, { "click", 10 },
+            { "drop_amt", 4 }, { "amp_sustain", 100 }, { "amp_release", 400 }, { "click", 10 },
             { "sub_on", 1 }, { "sub_level", 65 }, { "glide", 120 } } });
 
         // ---------------------------------------------------------------- REESE
         v.push_back ({ "Dark Reese", "REESE", "DARK + PHASING", {
-            { "core_level", 55 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "click", 0 },
+            { "core_level", 55 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 180 }, { "click", 0 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 1 }, { "ob_fine", 12 }, { "ob_level", 70 },
             { "osc_detune", 40 }, { "osc_lowcut", 110 },
             { "filt_on", 1 }, { "filt_cutoff", 700 }, { "filt_reso", 25 }, { "filt_key", 40 },
             { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
         v.push_back ({ "Wide Reese", "REESE", "WIDE UNISON", {
-            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 200 }, { "click", 0 },
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 200 }, { "click", 0 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_uni", 5 }, { "oa_detune", 30 }, { "oa_level", 65 },
             { "ob_on", 1 }, { "ob_type", 1 }, { "ob_uni", 5 }, { "ob_detune", 35 }, { "ob_fine", 9 }, { "ob_level", 65 },
             { "osc_detune", 50 }, { "osc_lowcut", 130 }, { "width", 70 },
@@ -121,21 +121,21 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "osc_detune", 35 }, { "osc_lowcut", 100 },
             { "filt_on", 1 }, { "filt_cutoff", 1100 }, { "filt_reso", 20 } } });
         v.push_back ({ "Slow Phase Reese", "REESE", "SLOW MOVEMENT", {
-            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 220 }, { "click", 0 },
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 220 }, { "click", 0 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 1 }, { "ob_fine", 5 }, { "ob_level", 70 },
             { "osc_detune", 25 }, { "osc_lowcut", 110 },
             { "filt_on", 1 }, { "filt_cutoff", 900 }, { "filt_reso", 30 },
             { "lfo_rate", 0 }, { "lfo_wave", 1 }, { "lfo_to_detune", 50 }, { "lfo_to_filter", 10 },
             { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
         v.push_back ({ "Gritty Reese", "REESE", "DRIVEN REESE", {
-            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "click", 0 },
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 180 }, { "click", 0 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_uni", 3 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 2 }, { "ob_fine", 14 }, { "ob_level", 60 },
             { "osc_detune", 45 }, { "osc_lowcut", 120 },
             { "drv_on", 1 }, { "drv_type", 5 }, { "drv_amt", 50 }, { "drv_tone", -20 }, { "drv_low", 130 },
             { "filt_on", 1 }, { "filt_cutoff", 1600 }, { "filt_reso", 25 }, { "filt_drive", 30 },
             { "squash_amt", 45 }, { "sub_on", 1 }, { "sub_level", 55 }, { "sub_oct", 0 } } });
         v.push_back ({ "Hollow Reese", "REESE", "HOLLOW TABLES", {
-            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 200 }, { "click", 0 },
+            { "core_level", 50 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 200 }, { "click", 0 },
             { "oa_on", 1 }, { "oa_type", 0 }, { "oa_table", 1 }, { "oa_pos", 40 }, { "oa_level", 70 },
             { "ob_on", 1 }, { "ob_type", 0 }, { "ob_table", 1 }, { "ob_pos", 60 }, { "ob_fine", 11 }, { "ob_level", 70 },
             { "osc_detune", 35 }, { "osc_lowcut", 110 },
@@ -145,12 +145,12 @@ inline const std::vector<FactoryPreset>& factoryPresets()
 
         // ---------------------------------------------------------------- SYNTH
         v.push_back ({ "Saw Bass", "SYNTH", "CLASSIC SAW", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 90 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 90 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 75 },
             { "filt_on", 1 }, { "filt_cutoff", 1100 }, { "filt_reso", 25 }, { "menv_decay", 350 }, { "env_to_filter", 20 },
             { "sub_on", 1 }, { "sub_level", 60 } } });
         v.push_back ({ "Fat Square", "SYNTH", "THICK SQUARE", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 100 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 100 },
             { "oa_on", 1 }, { "oa_type", 2 }, { "oa_level", 70 }, { "ob_on", 1 }, { "ob_type", 2 }, { "ob_oct", -1 }, { "ob_fine", 6 }, { "ob_level", 55 },
             { "osc_detune", 20 }, { "filt_on", 1 }, { "filt_cutoff", 900 }, { "filt_reso", 15 },
             { "sub_on", 1 }, { "sub_level", 55 } } });
@@ -164,12 +164,12 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "filt_on", 1 }, { "filt_cutoff", 500 }, { "filt_reso", 45 }, { "menv_decay", 300 }, { "env_to_filter", 30 },
             { "glide", 80 } } });
         v.push_back ({ "Acid Line", "SYNTH", "SQUELCHY ACID", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 60 }, { "glide", 90 }, { "glide_mode", 0 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 60 }, { "glide", 90 }, { "glide_mode", 0 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_level", 75 },
             { "filt_on", 1 }, { "filt_cutoff", 450 }, { "filt_reso", 75 }, { "filt_drive", 40 }, { "menv_decay", 260 }, { "env_to_filter", 36 },
             { "drv_on", 1 }, { "drv_type", 0 }, { "drv_amt", 35 }, { "drv_low", 0 } } });
         v.push_back ({ "Organ Bass", "SYNTH", "DRAWBAR ORGAN", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_attack", 4 }, { "amp_release", 120 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_attack", 4 }, { "amp_release", 120 },
             { "oa_on", 1 }, { "oa_type", 0 }, { "oa_table", 2 }, { "oa_pos", 35 }, { "oa_level", 75 },
             { "sub_on", 1 }, { "sub_level", 50 } } });
         v.push_back ({ "Stab Bass", "SYNTH", "SHORT STAB", {
@@ -178,12 +178,23 @@ inline const std::vector<FactoryPreset>& factoryPresets()
             { "ob_on", 1 }, { "ob_type", 2 }, { "ob_semi", 7 }, { "ob_level", 45 },
             { "filt_on", 1 }, { "filt_cutoff", 2200 }, { "filt_reso", 20 }, { "width", 50 } } });
         v.push_back ({ "Glide Lead", "SYNTH", "SLIDING LEAD", {
-            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_mode", 1 }, { "amp_release", 180 }, { "glide", 140 }, { "glide_mode", 1 },
+            { "core_on", 0 }, { "drop_amt", 0 }, { "amp_sustain", 100 }, { "amp_release", 180 }, { "glide", 140 }, { "glide_mode", 1 },
             { "oa_on", 1 }, { "oa_type", 1 }, { "oa_oct", 1 }, { "oa_uni", 3 }, { "oa_detune", 20 }, { "oa_level", 70 },
             { "ob_on", 1 }, { "ob_type", 2 }, { "ob_oct", 1 }, { "ob_fine", 8 }, { "ob_level", 55 },
             { "filt_on", 1 }, { "filt_cutoff", 2500 }, { "filt_reso", 25 },
             { "lfo_rate", 3 }, { "lfo_retrig", 1 }, { "lfo_to_pitch", 0.3f }, { "width", 45 },
             { "sub_on", 1 }, { "sub_level", 40 } } });
+
+        // 0.6: every sound is finished on the first page. Old LENGTH MODE settings become SUSTAIN, a light COMP glues the ones
+        // that had none. DUCK stays off: it dips the punch, so it's yours to turn on when a kick shares the beat.
+        for (auto& fp : v)
+        {
+            migrateLegacy (fp.values);
+            if (std::string (fp.name) == "Init") continue;
+            bool comp = false;
+            for (const auto& kv : fp.values) comp = comp || kv.first == "squash_amt";
+            if (! comp) { fp.values.emplace_back ("squash_amt", 20.0f); fp.values.emplace_back ("squash_style", 0.0f); }
+        }
 
         // the mod wheel does something on every factory sound (nothing changes until you push it up):
         // it pushes the DRIVE, and opens the FILTER where one is on

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Presets.h"
+#include "Bank808.h"
 
 using namespace toxn;
 
@@ -148,7 +149,8 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     e.wave = i ("osc_wave"); e.shape = v ("osc_shape") * 0.01f;
     e.tuneSt = (float) i ("osc_tune") + v ("osc_fine") * 0.01f;
     e.dropSt = v ("drop_amt"); e.dropMs = v ("drop_time");
-    e.holdNote = i ("amp_mode") == 1;
+    e.sustain = v ("amp_sustain") * 0.01f;
+    e.oneShot = i ("note_mode") == 1;
     e.attackMs = v ("amp_attack"); e.decayMs = v ("amp_decay"); e.releaseMs = v ("amp_release");
     e.click = v ("click") * 0.01f;
     e.body = v ("body") * 0.01f;
@@ -193,6 +195,7 @@ EngineParams ToxnAudioProcessor::paramsFrom (const std::function<float (const st
     e.squashAmt = v ("squash_amt") * 0.01f; e.squashStyle = i ("squash_style");
     e.monoBelow = v ("mono_below"); e.width = v ("width") * 0.01f;
     e.clip = i ("clip"); e.outDb = v ("out_gain");
+    e.duckOn = b ("duck_on"); e.duckDepth = v ("duck_depth") * 0.01f; e.duckMs = v ("duck_time");
 
     applySimple (e, v ("simple_sub") * 0.01f, v ("simple_punch") * 0.01f, v ("simple_length") * 0.01f,
                  v ("simple_drive") * 0.01f, v ("simple_tone") * 0.01f);
@@ -275,7 +278,13 @@ void ToxnAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     int hitAt = -1, hitNote = 36;
     for (const auto meta : midi)
         if (meta.getMessage().isNoteOn()) { hitAt = meta.samplePosition; hitNote = meta.getMessage().getNoteNumber(); break; }
-    engine.process (buffer, midi, readParams(), t);
+    auto e = readParams();
+    if (p ("rel_sync")->load() > 0.5f)   // RELEASE SYNC: a note length at the track's tempo
+    {
+        const double bpm = std::clamp (t.bpm > 1.0 ? t.bpm : 120.0, 30.0, 300.0);
+        e.releaseMs = (float) std::clamp (releaseSyncQuarters (releaseSyncIndex (e.releaseMs)) * 60000.0 / bpm, 5.0, 16000.0);
+    }
+    engine.process (buffer, midi, e, t);
     takes.process (buffer, hitAt, hitNote, engine.soundingNow.load());   // for DRAG OUT
 }
 
@@ -536,6 +545,7 @@ void ToxnAudioProcessor::loadPreset (int index)
         std::vector<std::pair<std::string, float>> vals;
         for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
             vals.emplace_back (e->getStringAttribute ("id").toStdString(), (float) e->getDoubleAttribute ("value"));
+        migrateLegacy (vals);   // a preset saved before 0.6
         // your preset remembers which file its SAMPLE was: load it again if it isn't the one loaded now
         if (auto* se = xml->getChildByName ("SAMPLE"))
         {
@@ -669,6 +679,9 @@ void ToxnAudioProcessor::selectSnapshot (int i)
     if (! t.isValid()) return;   // an empty snapshot starts as a copy of what you have now
     Values v = now;
     const auto& defs = paramDefs();
+    migrateLegacy ([&t] (const std::string& id) { return (float) t.getProperty (juce::Identifier (id)); },
+                   [&t] (const std::string& id, float x) { t.setProperty (juce::Identifier (id), x, nullptr); },
+                   [&t] (const std::string& id) { return t.hasProperty (juce::Identifier (id)); });   // a snapshot saved before 0.6
     for (size_t k = 0; k < defs.size(); ++k)
         if (t.hasProperty (juce::Identifier (defs[k].id))) v[k] = (float) t.getProperty (juce::Identifier (defs[k].id));
     applyValues (v, false);
@@ -720,6 +733,27 @@ void ToxnAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto tree = juce::ValueTree::fromXml (*xml);
             // PRINT left TOXN in 0.5: a set that has one just drops it
             if (auto pt = tree.getChildWithName ("PRINT"); pt.isValid()) tree.removeChild (pt, nullptr);
+            // 0.6: LENGTH MODE became SUSTAIN, and the SIMPLE LENGTH knob folds into DECAY and RELEASE (before unknown ids are dropped)
+            {
+                auto child = [&tree] (const std::string& id)
+                {
+                    for (auto c : tree) if (c.hasType ("PARAM") && c.getProperty ("id").toString() == juce::String (id)) return c;
+                    return juce::ValueTree();
+                };
+                migrateLegacy ([&] (const std::string& id) { return (float) child (id).getProperty ("value", 0.0f); },
+                               [&] (const std::string& id, float x)
+                               {
+                                   auto c = child (id);
+                                   if (! c.isValid()) { c = juce::ValueTree ("PARAM"); c.setProperty ("id", juce::String (id), nullptr); tree.appendChild (c, nullptr); }
+                                   c.setProperty ("value", x, nullptr);
+                               },
+                               [&] (const std::string& id) { return child (id).isValid(); });
+                if (auto snaps = tree.getChildWithName ("SNAPSHOTS"); snaps.isValid())
+                    for (auto sn : snaps)
+                        migrateLegacy ([&sn] (const std::string& id) { return (float) sn.getProperty (juce::Identifier (id)); },
+                                       [&sn] (const std::string& id, float x) { sn.setProperty (juce::Identifier (id), x, nullptr); },
+                                       [&sn] (const std::string& id) { return sn.hasProperty (juce::Identifier (id)); });
+            }
             // and the tearout controls it had (GRIT, TALK, MOVE, MANGLE...) aren't carried along
             for (int i = tree.getNumChildren(); --i >= 0;)
             {
@@ -800,7 +834,162 @@ juce::String ToxnAudioProcessor::loadSampleFile (const juce::File& f)
     }
     setSampleData (sd);
     if (p ("smp_on")->load() < 0.5f) setParamPlain ("smp_on", 1.0f);
+    autoTuneSample (false);   // only find its note: a layer (or a song reopening) keeps its own ROOT and TUNE
     return {};
+}
+
+//==============================================================================
+// AUTO TUNE: find a one-shot's pitch, so it plays the note you play
+float ToxnAudioProcessor::detectPitch (const float* x, int n, double sampleRate)
+{
+    if (x == nullptr || n < 64 || sampleRate < 4000.0) return -1.0f;
+    // down to about 4 kHz (plenty for 25 to 250 Hz), averaging as we go
+    const int step = std::max (1, (int) std::floor (sampleRate / 4000.0));
+    const double rate = sampleRate / step;
+    std::vector<float> y;
+    y.reserve ((size_t) (n / step + 1));
+    for (int i = 0; i + step <= n; i += step)
+    {
+        float acc = 0.0f;
+        for (int k = 0; k < step; ++k) acc += x[i + k];
+        y.push_back (acc / (float) step);
+    }
+    // skip the attack (the click and the pitch drop): start 60 ms after the loudest point, look at up to 0.5 s
+    int pk = 0;
+    for (int i = 0; i < (int) y.size() && i < (int) (rate * 0.3); ++i) if (std::abs (y[(size_t) i]) > std::abs (y[(size_t) pk])) pk = i;
+    const int minLag = (int) std::floor (rate / 250.0), maxLag = (int) std::ceil (rate / 25.0);
+    // 150 ms in, most 808s have finished their pitch drop; a short one starts at 60 ms
+    int start = pk + (int) (rate * 0.15);
+    if ((int) y.size() - start - maxLag - 2 < (int) (rate * 0.2)) start = pk + (int) (rate * 0.06);
+    const int win = std::min ((int) (rate * 0.5), (int) y.size() - start - maxLag - 2);
+    if (win < 2 * maxLag) return -1.0f;
+    // YIN: the cumulative mean normalised difference, then the first dip under the threshold
+    std::vector<double> d ((size_t) maxLag + 2, 0.0);
+    for (int lag = 1; lag <= maxLag + 1; ++lag)
+    {
+        double acc = 0.0;
+        for (int i = 0; i < win; ++i) { const double e = (double) y[(size_t) (start + i)] - (double) y[(size_t) (start + i + lag)]; acc += e * e; }
+        d[(size_t) lag] = acc;
+    }
+    double run = 0.0;
+    std::vector<double> c ((size_t) maxLag + 2, 1.0);
+    for (int lag = 1; lag <= maxLag + 1; ++lag)
+    {
+        run += d[(size_t) lag];
+        c[(size_t) lag] = run > 0.0 ? d[(size_t) lag] * lag / run : 1.0;
+    }
+    int best = -1;
+    for (int lag = std::max (2, minLag); lag <= maxLag; ++lag)
+        if (c[(size_t) lag] < 0.2)
+        {
+            while (lag + 1 <= maxLag && c[(size_t) (lag + 1)] < c[(size_t) lag]) ++lag;
+            best = lag;
+            break;
+        }
+    if (best < 0)
+    {
+        double m = 1.0e9;
+        for (int lag = std::max (2, minLag); lag <= maxLag; ++lag) if (c[(size_t) lag] < m) { m = c[(size_t) lag]; best = lag; }
+        if (m > 0.45) return -1.0f;   // nothing clearly pitched
+    }
+    // between the samples
+    double lagF = best;
+    {
+        const double a = c[(size_t) best - 1], b = c[(size_t) best], cc = c[(size_t) best + 1];
+        const double den = a - 2.0 * b + cc;
+        if (std::abs (den) > 1.0e-12) lagF += juce::jlimit (-0.5, 0.5, 0.5 * (a - cc) / den);
+    }
+    const double hz = rate / lagF;
+    if (hz < 20.0 || hz > 300.0) return -1.0f;
+    return (float) (69.0 + 12.0 * std::log2 (hz / 440.0));
+}
+
+void ToxnAudioProcessor::autoTuneSample (bool apply)
+{
+    auto sd = engine.getSample();
+    const float note = sd != nullptr && ! sd->samples.empty() ? detectPitch (sd->samples.data(), (int) sd->samples.size(), sd->sampleRate) : -1.0f;
+    apvts.state.setProperty ("smpPitch", note, nullptr);
+    if (! apply || p ("smp_autotune")->load() < 0.5f || note < 0.0f) return;
+    // the root is the nearest note at or under it, and TUNE takes up the cents, so playing C1 plays a C1
+    int root = (int) std::lround (note);
+    float tune = (float) root - note;
+    while (root < 24) { root += 12; }
+    while (root > 84) { root -= 12; }
+    beginBulkEdit();
+    setParamPlain ("smp_root", (float) root);
+    setParamPlain ("smp_tune", tune + (float) (root - (int) std::lround (note)));
+    setParamPlain ("smp_keys", 0.0f);
+    endBulkEdit();
+}
+
+void ToxnAudioProcessor::setAutoTune (bool on)
+{
+    setParamPlain ("smp_autotune", on ? 1.0f : 0.0f);
+    if (on) autoTuneSample (true);
+    else
+    {
+        beginBulkEdit();
+        setParamPlain ("smp_root", 36.0f);
+        setParamPlain ("smp_tune", 0.0f);
+        endBulkEdit();
+    }
+}
+
+//============================================================================== the 808 picker
+juce::File ToxnAudioProcessor::folder808()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("McEastlandAudio/TOXN/808s");
+    if (! dir.isDirectory()) dir.createDirectory();
+    return dir;
+}
+
+std::vector<ToxnAudioProcessor::Sound808> ToxnAudioProcessor::list808() const
+{
+    std::vector<Sound808> out;
+    const auto& m = models808();
+    for (int i = 0; i < (int) m.size(); ++i) out.push_back ({ m[(size_t) i].name, m[(size_t) i].kind, i, {} });
+    auto files = folder808().findChildFiles (juce::File::findFiles, true, "*.wav;*.aif;*.aiff;*.flac");
+    files.sort();
+    for (const auto& f : files) out.push_back ({ f.getFileNameWithoutExtension(), "YOURS", -1, f });
+    return out;
+}
+
+juce::String ToxnAudioProcessor::pick808 (const Sound808& s)
+{
+    if (s.model >= 0 && s.model < (int) models808().size())
+    {
+        const auto& md = models808()[(size_t) s.model];
+        beginBulkEdit();
+        for (const auto& id : model808Ids())
+        {
+            float v = findDef (id)->def;
+            for (const auto& [k, x] : md.values) if (k == id) v = x;
+            if (std::abs (getPlain (id) - v) > 1.0e-5f) setParamPlain (id, v);
+        }
+        // a WAV that was playing as the 808 steps aside
+        if (current808().startsWith ("YOURS:") && getPlain ("smp_on") > 0.5f) setParamPlain ("smp_on", 0.0f);
+        endBulkEdit();
+        apvts.state.setProperty ("sound808", juce::String (md.name), nullptr);
+        return {};
+    }
+    if (! s.file.existsAsFile()) return "Couldn't find " + s.file.getFullPathName();
+    beginBulkEdit();
+    auto err = loadSampleFile (s.file);
+    if (err.isEmpty())
+    {
+        // your WAV is the 808 now: through DRIVE and TONE, following the keys, let go with RELEASE
+        setParamPlain ("core_on", 0.0f);
+        setParamPlain ("smp_route", 1.0f);
+        setParamPlain ("smp_mode", 1.0f);
+        setParamPlain ("smp_keys", 0.0f);
+        setParamPlain ("smp_level", 0.0f);
+        setParamPlain ("smp_start", 0.0f);
+        setParamPlain ("smp_lowcut", 0.0f);
+        setAutoTune (p ("smp_autotune")->load() > 0.5f);   // tuned to your keys, or as recorded on C1
+        apvts.state.setProperty ("sound808", "YOURS:" + s.name, nullptr);
+    }
+    endBulkEdit();
+    return err;
 }
 
 void ToxnAudioProcessor::clearSample()
@@ -911,8 +1100,8 @@ void ToxnAudioProcessor::randomPatch (int kind)
         set ("body", chance (0.4f) ? rnd (5, 40) : 0.0f);
         set ("amp_attack", rnd (0, 4));
         set ("amp_release", rnd (60, 300));
-        if (kind == 0 && chance (0.55f)) { set ("amp_mode", 1.0f); set ("amp_decay", rnd (1500, 4000)); }
-        else { set ("amp_mode", 0.0f); set ("amp_decay", rnd (kind == 1 ? 900.0f : 500.0f, 3200)); }
+        if (kind == 0 && chance (0.55f)) { set ("amp_sustain", chance (0.6f) ? 100.0f : rnd (50, 90)); set ("amp_decay", rnd (400, 2000)); }
+        else { set ("amp_sustain", 0.0f); set ("amp_decay", rnd (kind == 1 ? 900.0f : 500.0f, 3200)); }
 
         // ---- SUB
         if (chance (kind == 1 ? 0.35f : 0.55f))

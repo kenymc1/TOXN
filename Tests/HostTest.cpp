@@ -117,7 +117,7 @@ int main (int argc, char** argv)
             CHECK (params.size() >= 60 && params.size() < 200, "%d TOXN parameters exposed to the host (%d with the MIDI CC ones)", params.size(), inst->getParameters().size());
             CHECK (inst->getName() == "TOXN", "name is TOXN");
             {
-                const char* want[] = { "Cutoff", "Resonance", "Drive", "Drop", "Decay", "Glide", "Detune", "Squash" };
+                const char* want[] = { "Punch", "Sustain", "Release", "Glide", "Drive Amount", "Tone", "Comp", "Sub Amount" };
                 bool inOrder = params.size() >= 8;
                 juce::String got;
                 for (int k = 0; k < 8 && k < params.size(); ++k) { inOrder = inOrder && params[k]->getName (64) == want[k]; got << params[k]->getName (64) << ", "; }
@@ -190,7 +190,7 @@ int main (int argc, char** argv)
                 int found = 0;
                 for (auto* n : { "Osc A On", "Osc B On", "Sub On", "Drive On", "Filter On" })
                     if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (1.0f); ++found; }
-                for (auto* n : { "Drive", "Squash", "Detune" })
+                for (auto* n : { "Drive", "Comp", "Detune" })
                     if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (1.0f); ++found; }
                 for (auto* n : { "LFO > Filter", "Env > Pitch", "Vel > Drive", "LFO > Position", "Wheel > Detune", "Osc A Unison", "Osc B Unison" })
                     if (auto* p = find (*inst, n)) { p->setValueNotifyingHost (0.9f); ++found; }

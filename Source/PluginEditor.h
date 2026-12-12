@@ -74,9 +74,9 @@ private:
     toxn::ui::TopDisplay display;
     toxn::ui::NotePanel notePanel;
     toxn::ui::ViewBar viewBar;
-    toxn::ui::SoundRow soundRow;
-    toxn::ui::SimpleKnobs simpleKnobs;
-    toxn::ui::MasterPanel masterTall;
+    toxn::ui::Sound808Row soundRow;
+    toxn::ui::ShapeKnobs shapeKnobs;
+    toxn::ui::OutputStrip outputStrip;
     toxn::ui::ChainTiles tiles;
     std::array<std::unique_ptr<toxn::ui::ModuleEditor>, toxn::kNumModules> editors;
     toxn::ui::MacroPanel macroPanel;

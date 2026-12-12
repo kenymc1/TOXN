@@ -100,6 +100,15 @@ struct GritStage
                 y = u > 0.0f ? std::tanh (u * 1.4f) : std::tanh (u * 0.45f) * 0.85f;
                 break;
             }
+            case 8: // tape: a soft knee that rounds the peaks, thickens and adds a touch of even warmth
+            {
+                const float g = dbToGain (d * 20.0f);
+                const float u = x * g + b + 0.06f * d;
+                const float v = u / std::sqrt (1.0f + u * u);
+                const float off = (b + 0.06f * d) / std::sqrt (1.0f + (b + 0.06f * d) * (b + 0.06f * d));
+                y = (v - off) * (1.0f + 0.25f * d);
+                break;
+            }
             case 7: // fuzz: fat, spitty, broken
             {
                 const float g = dbToGain (d * 30.0f);

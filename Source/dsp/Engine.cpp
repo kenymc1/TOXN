@@ -319,10 +319,11 @@ void Engine::noteOff (int note, const EngineParams& p)
                 v.glideFrom = v.noteNow; v.glideT = 0.0f;
                 if (p.glideMs < 0.5f) v.noteNow = v.noteTarget;
             }
-            else { v.stage = 2; v.released = true; }
+            else if (! p.oneShot) { v.stage = 2; v.released = true; }
         }
         return;
     }
+    if (p.oneShot) return;   // ONE-SHOT: the hit plays out whatever the note length
     for (auto& v : voices)
         if (v.active && ! v.released && v.note == note) { v.stage = 2; v.released = true; }
 }
@@ -362,8 +363,15 @@ void Engine::renderVoice (Voice& v, const EngineParams& p, float bendSt, const M
             break;
         }
         case 1:
-            if (! p.holdNote) v.env *= tlDecay;
+        {
+            // DECAY falls towards SUSTAIN: at 0% it rings out like a classic 808, at 100% it holds
+            const float sus = clamp01 (p.sustain);
+            v.env = sus + (v.env - sus) * tlDecay;
+            // ONE-SHOT: once the decay has played out, it lets go by itself
+            if (p.oneShot && v.t >= (double) (std::max (0.0002f, p.attackMs * 0.001f) + p.decayMs * 0.001f))
+            { v.stage = 2; v.released = true; }
             break;
+        }
         default:
             v.env *= tlRelease;
             break;
@@ -562,6 +570,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                     if (lastStartWasHit)
                     {
                         menvT = 0.0; menvVel = msg.getFloatVelocity(); lastNoteQ = q;
+                        duckT = 0.0;
                         if (useSample) startSample (msg.getNoteNumber(), msg.getFloatVelocity(), p);
                         if (capture == nullptr)
                         {
@@ -573,8 +582,9 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
                 else if (msg.isNoteOff())
                 {
                     noteOff (msg.getNoteNumber(), p);
-                    // HOLD: in MONO the sample lets go when the last held key does, in POLY with its own key
-                    if (p.poly) releaseSample (msg.getNoteNumber(), false);
+                    // HOLD: in MONO the sample lets go when the last held key does, in POLY with its own key (not in ONE-SHOT)
+                    if (p.oneShot) {}
+                    else if (p.poly) releaseSample (msg.getNoteNumber(), false);
                     else if (held.empty()) releaseSample (0, true);
                 }
                 else if (msg.isPitchWheel()) bend = (float) (msg.getPitchWheelValue() - 8192) / 8192.0f;
@@ -728,7 +738,19 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
         {
             float y = chain[(size_t) i] + subBuf[(size_t) i];
             if (squashOn) y = squash.process (y, sqAmt, sqUp, unity);
-            const float lv = modLevel[(size_t) i];
+            float lv = modLevel[(size_t) i];
+            if (p.duckOn)
+            {
+                // DUCK: down in 3 ms, then swells back over DUCK TIME (an eased curve, so it never pumps hard at the end)
+                const double dt = duckT;
+                duckT += 1.0 / sr;
+                const double down = 0.003, back = std::max (0.01, (double) p.duckMs * 0.001);
+                float k = dt < down ? (float) (dt / down) : (dt < down + back ? 1.0f - (float) ((dt - down) / back) : 0.0f);
+                if (dt >= down) k = k * k * (3.0f - 2.0f * k);
+                lv *= 1.0f - clamp01 (p.duckDepth) * k;
+                duckNow = 1.0f - clamp01 (p.duckDepth) * k;
+            }
+            else duckNow = 1.0f;
             y *= lv;
             float sd = side[(size_t) i] * lv;
             y += cleanBuf[(size_t) i];   // SAMPLE on CLEAN: beside the chain, into the master
@@ -783,6 +805,7 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& 
             if (! v.released) ++down;
         }
     envNow = e; notesDown = down;
+    duckLevelNow = duckNow;
     float smpPlay = -1.0f; bool smpActive = false;
     juce::uint32 newestAge = 0;
     for (auto& sv : smpVoices)

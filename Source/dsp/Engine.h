@@ -66,6 +66,7 @@ public:
     std::atomic<float> pitchNow { 0.0f };       // the bass's pitch right now, as a MIDI note number (no drop)
     std::atomic<float> pitchDropNow { 0.0f };   // the same with the pitch drop, as heard
     std::atomic<float> envNow { 0.0f };
+    std::atomic<float> duckLevelNow { 1.0f };   // DUCK's gain right now, 0..1 (1 is no dip)
     std::atomic<int> notesDown { 0 };
     std::atomic<float> bpm { 120.0f };
     std::atomic<bool> hostSync { false };
@@ -112,6 +113,8 @@ private:
     juce::uint32 ageCounter = 0;
     bool lastStartWasHit = false;
     float tlDecay = 0.999f, tlRelease = 0.99f, tlGlide = 0.0f;   // per-block envelope and glide coefficients
+    double duckT = 1.0e9;             // DUCK: seconds since the last hit
+    float duckNow = 1.0f;
     float bend = 0.0f, bendSm = 0.0f;
     float wheel = 0.0f, wheelSm = 0.0f;   // MOD WHEEL (CC 1), 0..1
     float lastNotePlayed = -1.0f;         // GLIDE ALWAYS: where the next note slides from

@@ -97,16 +97,36 @@ public:
     toxn::EngineParams readParams() const;
     /** The engine settings for any set of plain values, looked up by parameter id. The SIMPLE knobs are applied on top. */
     static toxn::EngineParams paramsFrom (const std::function<float (const std::string&)>& value);
-    /** SIMPLE's five knobs (0..1 each; LENGTH and TONE are centred at 0.5) pushing the settings they move. At 0 (or the middle)
-        each one leaves the sound as set. */
+    /** SIMPLE's macro knobs (0..1 each; LENGTH and TONE are centred at 0.5) pushing the settings they move. At 0 (or the middle)
+        each one leaves the sound as set. LENGTH is only kept for sets saved before 0.6, which load with it folded away. */
     static void applySimple (toxn::EngineParams& e, float sub, float punch, float length, float drive, float tone);
 
     // ---- SAMPLE: your own sound as a layer
     /** Loads an audio file (WAV, AIFF, FLAC, OGG or MP3) as the SAMPLE. Returns an empty string, or what went wrong. */
     juce::String loadSampleFile (const juce::File& f);
+    /** Tunes the loaded sample from its pitch (when AUTO TUNE is on). */
+    /** Finds the loaded WAV's note (kept for the screen). With apply, and AUTO TUNE on, tunes it so the key you play is the note you hear. */
+    void autoTuneSample (bool apply);
     void clearSample();
     std::shared_ptr<const toxn::SampleData> getSample() const { return engine.getSample(); }
     static constexpr double maxSampleSeconds = 10.0;
+
+    // ---- the 808 picker: TOXN's own 808s, then your WAVs from the 808s folder
+    struct Sound808 { juce::String name, kind; int model = -1; juce::File file; };
+    /** Every 808 the picker shows: the built-in ones first, then YOURS (WAV, AIFF or FLAC files in folder808()). */
+    std::vector<Sound808> list808() const;
+    /** Where your own 808 one-shots go: Documents/McEastlandAudio/TOXN/808s. Made the first time it is asked for. */
+    static juce::File folder808();
+    /** Plays an 808 from list808(): a built-in one sets the 808 voice, a WAV of yours replaces it (tuned, through DRIVE and TONE).
+        Returns an empty string, or what went wrong. */
+    juce::String pick808 (const Sound808& s);
+    juce::String current808() const { return apvts.state.getProperty ("sound808", "").toString(); }
+    /** The pitch found in your loaded sound, as a MIDI note (36 is C1), or -1 when none was found. */
+    float getSamplePitch() const { return (float) (double) apvts.state.getProperty ("smpPitch", -1.0); }
+    /** AUTO TUNE on: finds the sample's pitch now and tunes it. Off: it plays at its own pitch from C1. */
+    void setAutoTune (bool on);
+    /** Finds the pitch of a bass one-shot (25 to 250 Hz), skipping its attack. A MIDI note number with cents, or -1. */
+    static float detectPitch (const float* x, int n, double sampleRate);
 
     // ---- WAVETABLE: your own WAV as a table for OSC A and B (one YOURS slot, shared)
     /** Loads a WAV as YOURS and switches that oscillator (0 A, 1 B) to it. Returns an empty string, or what went wrong. */

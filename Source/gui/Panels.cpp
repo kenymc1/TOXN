@@ -21,6 +21,7 @@ float transfer (int type, float u, float drive)
         case 3: { const float q = 2.0f + (1.0f - drive) * 10.0f; return std::round (juce::jlimit (-1.0f, 1.0f, u) * q) / q; }
         case 4: return x > 0.0f ? std::tanh (x) : std::tanh (x * 0.35f) * 0.6f;
         case 5: return (x > 0.0f ? 1.0f : -1.0f) * (1.0f - std::exp (-std::abs (x) * 2.5f));
+        case 6: { const float v = x * 0.8f; return v / std::sqrt (1.0f + v * v); }
         default: return u;
     }
 }
@@ -357,9 +358,10 @@ class CoreEditor final : public ModuleEditor
 {
 public:
     explicit CoreEditor (ToxnAudioProcessor& p)
-        : ModuleEditor (p, kCore), wave (p.apvts, "osc_wave"), lengthMode (p.apvts, "amp_mode", { "808 DECAY", "HOLD" }),
+        : ModuleEditor (p, kCore), wave (p.apvts, "osc_wave"), lengthMode (p.apvts, "note_mode", { "HOLD", "ONE-SHOT" }),
           shape (p.apvts, "osc_shape"), decay (p.apvts, "amp_decay"), drop (p.apvts, "drop_amt"),
           tune (p.apvts, "osc_tune"), fine (p.apvts, "osc_fine"), attack (p.apvts, "amp_attack"), release (p.apvts, "amp_release"),
+          sustain (p.apvts, "amp_sustain", "SUSTAIN"),
           time (p.apvts, "drop_time", "TIME"), click (p.apvts, "click"), sub (p.apvts, "core_level", "LEVEL"), body (p.apvts, "body", "BODY"),
           glideMode (p.apvts, "glide_mode", { "OVERLAP", "ALWAYS" }), glideCurve (p.apvts, "glide_curve")
     {
@@ -383,6 +385,7 @@ public:
         put (glideCurve, 30.0f, 474.0f, 110.0f, 16.0f);
         putKnob (attack, smallX (1, 0), 457.0f, 10.0f, 50.0f);
         putKnob (release, smallX (1, 1), 457.0f, 10.0f, 50.0f);
+        putKnob (sustain, smallX (1, 2), 457.0f, 10.0f, 50.0f);
         putKnob (time, smallX (2, 0), 457.0f, 10.0f, 50.0f);
         putKnob (click, smallX (2, 1), 457.0f, 10.0f, 50.0f);
         putKnob (sub, smallX (2, 2), 457.0f, 10.0f, 50.0f);
@@ -417,16 +420,18 @@ private:
         // the envelope, drawn: ATTACK, then DECAY (or HOLD), then RELEASE
         {
             const auto r = graphBox (1); graphFrame (g, r);
-            const bool hold = proc.getPlain ("amp_mode") > 0.5f;
+            const float sus = proc.getPlain ("amp_sustain") / 100.0f;
+            const bool one = proc.getPlain ("note_mode") > 0.5f;
             const float dec = proc.getPlain ("amp_decay") / 1000.0f;
             const float atk = proc.getPlain ("amp_attack") / 1000.0f, rel = proc.getPlain ("amp_release") / 1000.0f;
+            const float off = one ? atk + dec : 2.2f;   // where the note lets go (ONE-SHOT: after its decay)
             juce::Path p;
             for (int i = 0; i <= 56; ++i)
             {
                 const float tt = 3.0f * (float) i / 56.0f;
                 const float a = atk > 0.0005f ? std::min (1.0f, tt / atk) : 1.0f;
-                const float v = a * (hold ? (tt < 2.2f ? 1.0f : std::exp (-(tt - 2.2f) * 6.9f / std::max (0.005f, rel)))
-                                          : std::exp (-tt * 6.9f / std::max (0.05f, dec)));
+                auto held = [&] (float x) { return sus + (1.0f - sus) * std::exp (-x * 6.9f / std::max (0.05f, dec)); };
+                const float v = a * (tt < off ? held (tt) : held (off) * std::exp (-(tt - off) * 6.9f / std::max (0.005f, rel)));
                 const float x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * (float) i / 56.0f, y = r.getBottom() - 4.0f - v * (r.getHeight() - 8.0f);
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
@@ -452,7 +457,7 @@ private:
     ChoiceBox wave;
     ChoiceChips lengthMode;
     BigKnob shape, decay, drop;
-    SmallKnob tune, fine, attack, release, time, click, sub, body;
+    SmallKnob tune, fine, attack, release, sustain, time, click, sub, body;
     ChoiceChips glideMode;
     ChoiceBox glideCurve;
 };
@@ -1088,17 +1093,17 @@ class DriveEditor final : public ModuleEditor
 {
 public:
     explicit DriveEditor (ToxnAudioProcessor& p)
-        : ModuleEditor (p, kDrive), type (p.apvts, "drv_type", { "TUBE", "HARD CLIP", "FOLD", "BITCRUSH", "ASYM", "FUZZ" }, true),
+        : ModuleEditor (p, kDrive), type (p.apvts, "drv_type", { "TUBE", "HARD CLIP", "FOLD", "BITCRUSH", "GRIT", "FUZZ", "TAPE" }, true),
           amt (p.apvts, "drv_amt", "DRIVE"), tone (p.apvts, "drv_tone", "TONE"), mix (p.apvts, "drv_mix", "MIX"),
           low (p.apvts, "drv_low", "LOW KEEP"), body (p.apvts, "body", "BODY")
     {
         blurb = "One distortion for the whole bass.";
-        type.gap = 3; type.setFontSize (7.5f);
+        type.gap = 2; type.setFontSize (7.2f);
         low.format = [] (float v) { return v < 0.5f ? juce::String ("OFF") : juce::String (juce::roundToInt (v)) + " Hz"; };
     }
     void resized() override
     {
-        put (type, 30.0f, 392.0f, 110.0f, 112.0f);
+        put (type, 30.0f, 390.0f, 110.0f, 124.0f);
         putKnob (amt, cardX (0) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (tone, cardX (1) + 44.0f, 371.0f, 23.0f, 70.0f);
         putKnob (low, cardX (2) + 44.0f, 371.0f, 23.0f, 70.0f);
@@ -1522,7 +1527,6 @@ CorePanel::CorePanel (ToxnAudioProcessor& p)
     time.format = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + "s" : juce::String (juce::roundToInt (v)) + "ms"; };
     decay.format = [this] (float v)
     {
-        if (proc.getPlain ("amp_mode") > 0.5f) return juce::String ("HOLD");
         return v >= 1000.0f ? juce::String (v / 1000.0f, 1) + " s" : juce::String (juce::roundToInt (v)) + " ms";
     };
 }

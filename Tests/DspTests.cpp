@@ -17,7 +17,7 @@ static EngineParams defaults() { return EngineParams(); }
 static EngineParams oscOnly (int o, int type)
 {
     auto p = defaults();
-    p.coreOn = false; p.dropSt = 0.0f; p.holdNote = true;
+    p.coreOn = false; p.dropSt = 0.0f; p.sustain = 1.0f;
     p.osc[(size_t) o].on = true; p.osc[(size_t) o].type = type; p.osc[(size_t) o].pitchSt = 0.0f;
     return p;
 }
@@ -175,7 +175,7 @@ int main()
         CHECK (std::abs (b.getSample (0, 0)) < 0.05f, "the first sample has no click with CLICK at 0 by default (got %.3f)", b.getSample (0, 0));
     }
     {
-        auto p = defaults(); p.holdNote = true;
+        auto p = defaults(); p.sustain = 1.0f;
         auto b = render (p, { { 0.0, 2.0, 36 } }, 2.5);
         CHECK (rms (b, sr, 1.8, 1.95) > rms (b, sr, 0.3, 0.45) * 0.9f, "HOLD NOTE sustains as long as the MIDI note");
         CHECK (peak (b, sr, 2.3, 2.5) < 0.001f, "HOLD NOTE releases after the note ends");
@@ -191,7 +191,7 @@ int main()
         CHECK (slide < 135.0f, "a glide slides up without a new pitch drop (got %.1f Hz)", slide);
     }
     {
-        auto p = defaults(); p.poly = true; p.dropSt = 0.0f; p.holdNote = true;
+        auto p = defaults(); p.poly = true; p.dropSt = 0.0f; p.sustain = 1.0f;
         auto mono = render (defaults(), { { 0.0, 0.5, 36 } }, 0.5);
         auto b = render (p, { { 0.0, 0.5, 36 }, { 0.0, 0.5, 43 }, { 0.0, 0.5, 48 } }, 0.5);
         CHECK (rms (b, sr, 0.2, 0.4) > rms (mono, sr, 0.2, 0.4) * 1.2f, "POLY plays a chord");
@@ -249,7 +249,7 @@ int main()
 
     std::printf ("SUB\n");
     {
-        auto p = defaults(); p.coreOn = false; p.dropSt = 0.0f; p.subOn = true; p.subLevel = 1.0f; p.subOct = 1; p.holdNote = true;
+        auto p = defaults(); p.coreOn = false; p.dropSt = 0.0f; p.subOn = true; p.subLevel = 1.0f; p.subOct = 1; p.sustain = 1.0f;
         auto b = render (p, { { 0.0, 0.8, 48 } }, 1.0);
         const float f = pitchHz (b, sr, 0.3, 0.7);
         CHECK (std::abs (f - 65.41f) < 1.5f, "SUB -1 OCT plays an octave under the note (%.1f Hz)", f);
@@ -307,7 +307,7 @@ int main()
 
     std::printf ("MOD\n");
     {
-        auto p = defaults(); p.wave = 3; p.holdNote = true; p.dropSt = 0.0f; p.filtOn = true; p.filtHz = 300.0f; p.filtKey = 0.0f;
+        auto p = defaults(); p.wave = 3; p.sustain = 1.0f; p.dropSt = 0.0f; p.filtOn = true; p.filtHz = 300.0f; p.filtKey = 0.0f;
         p.lfoRate = 2;   // 1/4 at 120 BPM: twice a second
         auto still = render (p, { { 0.0, 2.0, 36 } }, 2.0);
         p.mod[kSrcLfo][kDestFilter] = 36.0f;
@@ -315,12 +315,12 @@ int main()
         float lo = 1.0f, hi = 0.0f;
         for (int k = 0; k < 12; ++k) { const float v = brightness (moving, sr, 0.5 + k * 0.1, 0.55 + k * 0.1); lo = std::min (lo, v); hi = std::max (hi, v); }
         CHECK (maxDiff (still, moving) > 0.01f && hi > lo * 1.5f, "LFO > FILTER sweeps the cutoff");
-        auto c = defaults(); c.holdNote = true; c.dropSt = 0.0f; c.lfoRate = 3; c.lfoWave = 3; c.mod[kSrcLfo][kDestLevel] = -1.0f;
+        auto c = defaults(); c.sustain = 1.0f; c.dropSt = 0.0f; c.lfoRate = 3; c.lfoWave = 3; c.mod[kSrcLfo][kDestLevel] = -1.0f;
         auto chop = render (c, { { 0.0, 2.0, 36 } }, 2.0);
         float q = 1.0f;
         for (int k = 0; k < 16; ++k) q = std::min (q, rms (chop, sr, 0.5 + k * 0.05, 0.52 + k * 0.05));
         CHECK (q < rms (chop, sr, 0.5, 1.3) * 0.3f, "LFO > LEVEL -100%% with a square chops the sound in time");
-        auto e = defaults(); e.holdNote = true; e.dropSt = 0.0f; e.envDecayMs = 200.0f; e.mod[kSrcEnv][kDestPitch] = 12.0f;
+        auto e = defaults(); e.sustain = 1.0f; e.dropSt = 0.0f; e.envDecayMs = 200.0f; e.mod[kSrcEnv][kDestPitch] = 12.0f;
         auto env = render (e, { { 0.0, 1.0, 36 } }, 1.0);
         CHECK (pitchHz (env, sr, 0.0, 0.04) > 90.0f && std::abs (pitchHz (env, sr, 0.6, 0.9) - 65.4f) < 1.5f, "ENV > PITCH drops in, then settles");
         auto v = defaults(); v.mod[kSrcVel][kDestLevel] = 0.8f;
@@ -336,7 +336,7 @@ int main()
 
     std::printf ("MOD WHEEL\n");
     {
-        auto p = defaults(); p.dropSt = 0.0f; p.holdNote = true;
+        auto p = defaults(); p.dropSt = 0.0f; p.sustain = 1.0f;
         p.mod[kSrcWheel][kDestPitch] = 12.0f;
         auto b = renderCc (p, { { 0.0, 1.5, 36 } }, { { 0.5, 127 } }, 1.5);
         CHECK (std::abs (pitchHz (b, sr, 0.2, 0.45) - 65.4f) < 1.5f, "wheel down: the note as played");
@@ -361,7 +361,7 @@ int main()
         CHECK (sideRms (b, sr, 0.2, 0.9) > 0.01f, "and the top stays wide");
         auto q = p; q.width = 0.0f; q.osc[0].uni = 1;
         CHECK (sideRms (render (q, { { 0.0, 1.0, 36 } }, 1.0), sr, 0.2, 0.9) < 0.002f, "WIDTH 0 with one voice is mono");
-        auto sq = defaults(); sq.holdNote = true;
+        auto sq = defaults(); sq.sustain = 1.0f;
         auto dry = render (sq, { { 0.0, 1.5, 36 } }, 1.5);
         sq.squashAmt = 1.0f; sq.squashStyle = 2;
         auto squashed = render (sq, { { 0.0, 1.5, 36 } }, 1.5);
@@ -411,7 +411,7 @@ int main()
 
     std::printf ("GLIDE\n");
     {
-        auto p = defaults(); p.dropSt = 0.0f; p.glideMs = 300.0f; p.holdNote = true;
+        auto p = defaults(); p.dropSt = 0.0f; p.glideMs = 300.0f; p.sustain = 1.0f;
         auto gap = render (p, { { 0.0, 0.4, 36 }, { 0.5, 1.0, 48 } }, 1.5);
         const float f0 = pitchHz (gap, sr, 0.55, 0.62);
         CHECK (f0 > 120.0f, "OVERLAP: a note after a gap starts on its own pitch (%.1f Hz)", f0);
@@ -426,13 +426,13 @@ int main()
 
         auto curve = [&] (int c)
         {
-            auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.holdNote = true; r.glideCurve = c;
+            auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.sustain = 1.0f; r.glideCurve = c;
             auto b = render (r, { { 0.0, 1.2, 48 }, { 0.5, 1.0, 60 } }, 1.5);
             return pitchHz (b, sr, 0.78, 0.82);
         };
         const float smooth = curve (0), linear = curve (1), swoop = curve (2);
         CHECK (swoop < linear && linear < smooth, "SWOOP hangs back, LINEAR is in between, SMOOTH rushes (%.0f < %.0f < %.0f Hz)", swoop, linear, smooth);
-        auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.holdNote = true; r.glideCurve = 1;
+        auto r = defaults(); r.dropSt = 0.0f; r.glideMs = 600.0f; r.sustain = 1.0f; r.glideCurve = 1;
         auto b = render (r, { { 0.0, 2.0, 48 }, { 0.5, 1.5, 60 } }, 2.0);
         CHECK (std::abs (pitchHz (b, sr, 1.3, 1.6) - 261.6f) < 3.0f, "LINEAR lands on the note");
     }
@@ -478,6 +478,46 @@ int main()
         CHECK (wavesFromAudio (src.data(), (int) src.size(), raw) == 3, "a WAV of three 2048-sample waves loads as three");
         std::vector<float> one (600, 0.1f);
         CHECK (wavesFromAudio (one.data(), 600, raw) == 1 && raw.size() == (size_t) Wavetable::frameLen, "a single cycle is stretched to 2048");
+    }
+
+    std::printf ("0.6: SUSTAIN, ONE-SHOT, DUCK and TAPE\n");
+    {
+        auto clean = defaults(); clean.dropSt = 0.0f; clean.click = 0.0f; clean.decayMs = 300.0f; clean.clip = 0;
+        auto s0 = clean; s0.sustain = 0.0f;
+        auto sh = clean; sh.sustain = 0.5f;
+        auto s1 = clean; s1.sustain = 1.0f;
+        const std::vector<Note> held { { 0.0, 2.0, 36 } };
+        auto b0 = render (s0, held, 2.2), bh = render (sh, held, 2.2), b1 = render (s1, held, 2.2);
+        CHECK (rms (b0, 48000.0, 1.2, 1.4) < 0.002f, "SUSTAIN 0%%: the note rings out over DECAY while the key is down");
+        const float ratio = rms (bh, 48000.0, 1.2, 1.4) / std::max (1.0e-6f, rms (b1, 48000.0, 1.2, 1.4));
+        CHECK (ratio > 0.4f && ratio < 0.6f, "SUSTAIN 50%% settles at half the level of 100%% (%.2f)", ratio);
+        CHECK (rms (b1, 48000.0, 1.2, 1.4) > 0.5f * rms (b1, 48000.0, 0.05, 0.25), "SUSTAIN 100%% holds the note like the old HOLD NOTE");
+        CHECK (rms (b1, 48000.0, 2.15, 2.2) < 0.01f, "and lets go with RELEASE when the note ends");
+
+        auto hold = clean; hold.decayMs = 800.0f;
+        auto one = hold; one.oneShot = true;
+        const std::vector<Note> blip { { 0.0, 0.05, 36 } };
+        auto bh2 = render (hold, blip, 1.2), bo = render (one, blip, 1.2);
+        CHECK (rms (bh2, 48000.0, 0.4, 0.5) < 0.003f, "HOLD: a short MIDI note stops short");
+        CHECK (rms (bo, 48000.0, 0.4, 0.5) > 0.003f && rms (bo, 48000.0, 0.4, 0.5) > 20.0f * rms (bh2, 48000.0, 0.4, 0.5),
+               "ONE-SHOT: the same short note plays out its DECAY (%.4f, held %.4f)", rms (bo, 48000.0, 0.4, 0.5), rms (bh2, 48000.0, 0.4, 0.5));
+        auto oneSus = clean; oneSus.oneShot = true; oneSus.sustain = 1.0f; oneSus.decayMs = 400.0f;
+        auto bos = render (oneSus, { { 0.0, 3.0, 36 } }, 1.5);
+        CHECK (rms (bos, 48000.0, 1.2, 1.5) < 0.003f, "ONE-SHOT lets go by itself after DECAY, even with the key held");
+
+        auto nd = clean; nd.sustain = 1.0f;
+        auto dk = nd; dk.duckOn = true; dk.duckDepth = 0.8f; dk.duckMs = 100.0f;
+        auto bn = render (nd, held, 0.6), bd = render (dk, held, 0.6);
+        CHECK (rms (bd, 48000.0, 0.005, 0.03) < 0.5f * rms (bn, 48000.0, 0.005, 0.03), "DUCK dips the start of each hit");
+        const float back = rms (bd, 48000.0, 0.3, 0.5) / std::max (1.0e-6f, rms (bn, 48000.0, 0.3, 0.5));
+        CHECK (back > 0.97f && back < 1.03f, "and swells back after DUCK TIME (%.3f)", back);
+        auto two = render (dk, { { 0.0, 0.2, 36 }, { 0.3, 0.2, 36 } }, 0.6), twoN = render (nd, { { 0.0, 0.2, 36 }, { 0.3, 0.2, 36 } }, 0.6);
+        CHECK (rms (two, 48000.0, 0.305, 0.33) < 0.5f * rms (twoN, 48000.0, 0.305, 0.33), "it ducks again on the next hit");
+
+        auto tp = nd; tp.drvOn = true; tp.drvType = 6; tp.drvAmt = 0.7f; tp.clip = 1;
+        auto bt = render (tp, held, 0.6);
+        CHECK (allFinite (bt) && maxDiff (bt, bn) > 0.02f && peak (bt, 48000.0, 0.0, 0.6) <= 1.0f, "TAPE drive colours the sound and stays under 0 dB");
+        CHECK (brightness (bt, 48000.0, 0.2, 0.5) > brightness (bn, 48000.0, 0.2, 0.5), "TAPE adds harmonics");
     }
 
     std::printf ("EVERYTHING ON, any sample rate and block size\n");

@@ -36,7 +36,8 @@ struct EngineParams
     float shape = 0.0f;           // 0..1
     float tuneSt = 0.0f;          // tune + fine, in semitones (moves everything)
     float dropSt = 12.0f, dropMs = 70.0f;
-    bool holdNote = false;
+    float sustain = 0.0f;         // 0..1: the level the sound settles at while the key is down (1 holds full)
+    bool oneShot = false;         // every hit plays its whole DECAY, whatever the note length
     float attackMs = 0.0f, decayMs = 1400.0f, releaseMs = 120.0f;
     float click = 0.25f;
     float body = 0.0f;            // warm 2nd, 3rd and 4th harmonics locked to the 808's own phase
@@ -87,6 +88,8 @@ struct EngineParams
     std::array<std::array<float, kModDests>, kModSources> mod {};
 
     // MASTER
+    bool duckOn = false;          // DUCK: the bass dips at the start of each hit and swells back
+    float duckDepth = 0.65f, duckMs = 90.0f;
     float squashAmt = 0.0f;
     int squashStyle = 1;          // light, medium, heavy
     float monoBelow = 120.0f, width = 0.3f, outDb = 0.0f;

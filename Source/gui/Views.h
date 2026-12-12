@@ -22,42 +22,84 @@ private:
     bool shownSimple = false;
 };
 
-/** SIMPLE: the SOUND row. What plays (808, OSC A, OSC B, SUB, SAMPLE), each with its pick, level and power. */
-class SoundRow final : public juce::Component, public juce::FileDragAndDropTarget
+/** SIMPLE: the 808 SOUND row. The 808 picker (TOXN's own 808s and your WAVs, tuned), then the synth, the sub and your own layer. */
+class Sound808Row final : public juce::Component, public juce::FileDragAndDropTarget
 {
 public:
-    explicit SoundRow (ToxnAudioProcessor&);
+    explicit Sound808Row (ToxnAudioProcessor&);
     void update();
     void resized() override;
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int x, int y) override;
+    void step808 (int delta);
 private:
-    juce::Rectangle<float> cardRect (int i) const;
-    juce::Rectangle<float> pickRect (int i) const;
-    juce::String pickText (int i) const;
-    void openMenu (int i);
-    void chooseSample();
+    // the tiles, left to right: 808, SYNTH, SUB, YOUR OWN
+    juce::Rectangle<float> tile (int i) const;
+    juce::Rectangle<float> nameBox() const;
+    juce::Rectangle<float> waveBox() const;
+    juce::Rectangle<float> subPick() const;
+    juce::Rectangle<float> ownBox() const;
+    bool sampleIs808() const;
+    juce::String filterKind() const;
+    void open808Menu();
+    void openSubMenu();
+    void openOwnMenu();
+    void chooseFile (bool as808);
     ToxnAudioProcessor& proc;
-    juce::OwnedArray<PowerButton> power;
-    juce::OwnedArray<Knob> levels;
+    PowerButton power808, powerA, powerB, powerSub, powerOwn;
+    Knob levelA, levelB, levelSub, levelOwn;
+    juce::TextButton prev { "<" }, next { ">" };
+    juce::OwnedArray<juce::TextButton> kinds;
+    juce::TextButton tuneOn { "AUTO TUNE" }, tuneOff { "OFF" };
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::String kindPick;   // the LONG / PUNCHY / DIRTY / YOURS filter for < and >, or empty for all
     juce::String shown;
+    std::vector<float> peaks;  // your WAV's outline for the wave box
+    const void* peaksOf = nullptr;
 };
 
-/** SIMPLE: the five big knobs, each with what it drives. */
-class SimpleKnobs final : public juce::Component
+/** SIMPLE: SHAPE, the eight big knobs in the order your S49's eight knobs reach them. One job each. */
+class ShapeKnobs final : public juce::Component
 {
 public:
-    explicit SimpleKnobs (ToxnAudioProcessor&);
+    explicit ShapeKnobs (ToxnAudioProcessor&);
     void update();
     void resized() override;
     void paint (juce::Graphics&) override;
+    /** Which knob MIDI LEARN is waiting on (0 to 7), or -1. */
+    std::function<int()> learning;
 private:
     ToxnAudioProcessor& proc;
     juce::OwnedArray<Knob> knobs;
-    std::array<float, 5> shown { -1, -1, -1, -1, -1 };
+    ChoiceChips noteMode, relSync, glideMode;
+    ChoiceBox flavour;
+    ParamToggle duck;
+    std::array<float, 8> shown {};
+    int shownLearn = -2;
+    float shownDuck = -1.0f;
+};
+
+/** SIMPLE: OUTPUT, what used to be MASTER made small, the out meter, and MIDI LEARN for the eight knobs. */
+class OutputStrip final : public juce::Component
+{
+public:
+    explicit OutputStrip (ToxnAudioProcessor&);
+    void update();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    int learningStep() const { return learnStep; }
+private:
+    void startLearning();
+    void stopLearning();
+    ToxnAudioProcessor& proc;
+    Knob width, mono, clip, volume;
+    juce::TextButton learn { "MIDI LEARN" };
+    int learnStep = -1, learnSeen = 0;
+    std::array<float, 2> lvl {}, pk {};
+    std::array<int, 2> hold {};
+    float peakDb = -60.0f;
 };
 
 /** PLAY: the eight knobs a controller lands on (the first eight parameters), with MIDI LEARN for all eight. */

@@ -4,6 +4,7 @@
 // Run under a display (xvfb-run on Linux). With FEATURE_SHOTS=/some/dir set it also saves pictures there.
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "gui/Views.h"
 #include <cstdio>
 
 static int failures = 0, checks = 0;
@@ -273,6 +274,161 @@ int main()
             shot (*ed, "random.png");
         }
         ed.reset();
+    }
+    //==========================================================================
+    std::printf ("0.6: THE 808 PICKER, AUTO TUNE AND OLD SONGS\n");
+    {
+        // an 808 of our own, made here: a click, a pitch drop from 160 Hz, settling on F#0 (46.25 Hz, MIDI 30, named as Live names it)
+        auto make808 = [&] (const juce::File& f, float hz)
+        {
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (24));
+            const int n = (int) (44100.0 * 1.4);
+            juce::AudioBuffer<float> b (1, n);
+            double ph = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / 44100.0;
+                const double f0 = hz * std::pow (160.0 / hz, std::exp (-t * 30.0));
+                ph += f0 / 44100.0;
+                const float env = (float) std::exp (-t * 2.2);
+                const float click = (float) (i < 60 ? 0.5 * (1.0 - i / 60.0) : 0.0);
+                b.setSample (0, i, 0.8f * env * (float) std::tanh (1.6 * std::sin (juce::MathConstants<double>::twoPi * ph)) + click);
+            }
+            w->writeFromAudioSampleBuffer (b, 0, n);
+            return f;
+        };
+        const auto boom = make808 (tmp.getChildFile ("My Boom F#.wav"), 46.25f);
+        {
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (boom));
+            juce::AudioBuffer<float> b (1, (int) r->lengthInSamples);
+            r->read (&b, 0, (int) r->lengthInSamples, 0, true, false);
+            const float note = ToxnAudioProcessor::detectPitch (b.getReadPointer (0), b.getNumSamples(), r->sampleRate);
+            CHECK (std::abs (note - 30.0f) < 0.3f, "AUTO TUNE finds F#0 in an 808 with a click and a pitch drop (" + juce::String (note, 2) + ", want 30)");
+            const auto sine = makeWav (tmp.getChildFile ("sine A1.wav"), 48000.0, 1, 1.0, 55.0f);
+            std::unique_ptr<juce::AudioFormatReader> r2 (fm.createReaderFor (sine));
+            juce::AudioBuffer<float> b2 (1, (int) r2->lengthInSamples);
+            r2->read (&b2, 0, (int) r2->lengthInSamples, 0, true, false);
+            const float n2 = ToxnAudioProcessor::detectPitch (b2.getReadPointer (0), b2.getNumSamples(), r2->sampleRate);
+            CHECK (std::abs (n2 - 33.0f) < 0.3f, "and A0 in a plain 55 Hz tone (" + juce::String (n2, 2) + ")");
+            std::vector<float> noise (48000);
+            juce::Random rng (3);
+            for (auto& x : noise) x = rng.nextFloat() * 2.0f - 1.0f;
+            CHECK (ToxnAudioProcessor::detectPitch (noise.data(), (int) noise.size(), 48000.0) < 0.0f, "and says so when there's no clear note (noise)");
+        }
+        // counts the zero crossings of the settled part, for the pitch you hear
+        auto heardHz = [] (const std::vector<float>& y, double from, double to)
+        {
+            int z = 0;
+            for (int i = (int) (from * sr) + 1; i < (int) (to * sr); ++i) if ((y[(size_t) i - 1] < 0.0f) != (y[(size_t) i] < 0.0f)) ++z;
+            return (float) z * 0.5f / (float) (to - from);
+        };
+        {
+            auto p = fresh();
+            const auto err = p->pick808 ({ "My Boom F#", "YOURS", -1, boom });
+            CHECK (err.isEmpty() && p->current808() == "YOURS:My Boom F#", "your WAV becomes the 808 (" + p->current808() + ")");
+            CHECK (p->getPlain ("core_on") < 0.5f && p->getPlain ("smp_on") > 0.5f && p->getPlain ("smp_route") > 0.5f,
+                   "TOXN's own 808 steps aside and your WAV goes through DRIVE and TONE");
+            CHECK (std::abs (p->getSamplePitch() - 30.0f) < 0.3f && (int) p->getPlain ("smp_root") == 30, "AUTO TUNE sets its root to F#0");
+            silence (*p, 0.2);
+            const auto y = play (*p, 36, 0.8, 0.1);
+            const float hz = heardHz (y, 0.35, 0.75);
+            CHECK (std::abs (hz - 65.41f) < 2.5f, "so playing C1 plays a C1 (" + juce::String (hz, 1) + " Hz, want 65.4)");
+            p->setAutoTune (false);
+            silence (*p, 0.2);
+            const float hzOff = heardHz (play (*p, 36, 0.8, 0.1), 0.35, 0.75);
+            CHECK (std::abs (hzOff - 46.25f) < 2.5f, "AUTO TUNE OFF plays it as recorded on C1 (" + juce::String (hzOff, 1) + " Hz)");
+            const auto list = p->list808();
+            int models = 0; for (const auto& s : list) if (s.model >= 0) ++models;
+            CHECK (models == 24, juce::String (models) + " TOXN 808s in the picker");
+            p->pick808 (list[0]);
+            CHECK (p->getPlain ("core_on") > 0.5f && p->getPlain ("smp_on") < 0.5f && p->current808() == juce::String (list[0].name),
+                   "picking a TOXN 808 brings the 808 back and sets your WAV aside");
+        }
+        {
+            // every built-in 808 sounds, stays clean, and sits near the others in level
+            float lo = 10.0f, hi = 0.0f; int good = 0;
+            juce::String quietest, loudest;
+            const auto list = fresh()->list808();
+            for (const auto& s : list)
+            {
+                if (s.model < 0) continue;
+                auto p = fresh();
+                p->pick808 (s);
+                silence (*p, 0.1);
+                const auto y = play (*p, 36, 0.6, 0.3);
+                const float pk = peak (y);
+                if (finite (y) && pk > 0.1f && pk <= 1.0f) ++good;
+                if (pk < lo) { lo = pk; quietest = s.name; }
+                if (pk > hi) { hi = pk; loudest = s.name; }
+            }
+            CHECK (good == 24, juce::String (good) + " of 24 TOXN 808s sound, finite and at 0 dB or under");
+            CHECK (hi / std::max (1.0e-6f, lo) < 4.0f, "peaks run " + juce::String (lo, 2) + " (" + quietest + ") to " + juce::String (hi, 2) + " (" + loudest + ")");
+        }
+        {
+            // a song saved with TOXN 0.5: HOLD NOTE on, LENGTH turned up
+            auto p = fresh();
+            p->setParamPlain ("amp_decay", 400.0f);
+            p->setParamPlain ("amp_release", 100.0f);
+            juce::MemoryBlock mb; p->getStateInformation (mb);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+            for (int i = tree.getNumChildren(); --i >= 0;)
+                if (tree.getChild (i).hasType ("PARAM") && tree.getChild (i).getProperty ("id").toString() == "amp_sustain") tree.removeChild (i, nullptr);
+            for (auto [id, v] : { std::pair<const char*, float> { "amp_mode", 1.0f }, { "simple_length", 80.0f } })
+            {
+                bool done = false;
+                for (auto c : tree) if (c.hasType ("PARAM") && c.getProperty ("id").toString() == id) { c.setProperty ("value", v, nullptr); done = true; }
+                if (! done) { juce::ValueTree c ("PARAM"); c.setProperty ("id", id, nullptr); c.setProperty ("value", v, nullptr); tree.appendChild (c, nullptr); }
+            }
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+            auto q = fresh();
+            q->setStateInformation (old.getData(), (int) old.getSize());
+            CHECK (q->getPlain ("amp_sustain") > 99.0f, "an old song with HOLD NOTE on opens with SUSTAIN at 100%");
+            CHECK (std::abs (q->getPlain ("amp_decay") - 400.0f * std::exp2 (0.6f * 2.0f)) < 2.0f
+                   && std::abs (q->getPlain ("amp_release") - 100.0f * std::exp2 (0.6f * 1.3f)) < 1.0f
+                   && std::abs (q->getPlain ("simple_length") - 50.0f) < 0.01f,
+                   "and its LENGTH folds into DECAY and RELEASE (" + juce::String (q->getPlain ("amp_decay"), 0) + " ms, "
+                   + juce::String (q->getPlain ("amp_release"), 0) + " ms), so it rings as long as before");
+        }
+        {
+            // the new first page on screen
+            auto p = fresh();
+            p->setSimpleView (true);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+            ed->setVisible (true);
+            waitMs (500);
+            shot (*ed, "simple-06.png");
+            auto* row = findChild<toxn::ui::Sound808Row> (*ed);
+            auto* knobs = findChild<toxn::ui::ShapeKnobs> (*ed);
+            CHECK (row != nullptr && row->isVisible() && knobs != nullptr && knobs->isVisible(), "SIMPLE shows the 808 row and the eight knobs");
+            if (row != nullptr)
+            {
+                const auto before = p->current808();
+                row->step808 (1);
+                CHECK (p->current808() != before && p->current808().isNotEmpty(), "> steps to the next 808 (" + p->current808() + ")");
+                p->pick808 ({ "My Boom F#", "YOURS", -1, boom });
+                waitMs (400);
+                shot (*ed, "simple-06-yours.png");
+                p->setParamPlain ("duck_on", 1.0f); p->setParamPlain ("rel_sync", 1.0f); p->setParamPlain ("note_mode", 1.0f);
+                waitMs (300);
+                shot (*ed, "simple-06-switches.png");
+            }
+            if (auto* te = dynamic_cast<ToxnAudioProcessorEditor*> (ed.get()))
+            {
+                p->setSimpleView (false);
+                waitMs (400);
+                shot (*ed, "full-06.png");
+                te->selectModule (toxn::kCore);
+                waitMs (300);
+                shot (*ed, "full-06-808.png");
+            }
+            ed.reset();
+        }
     }
     dragged.deleteFile();
     tmp.deleteRecursively();

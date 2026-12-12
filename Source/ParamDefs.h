@@ -44,10 +44,24 @@ struct ParamDef
 /** DRIVE's types, and the distortion stage each one plays. */
 inline const std::vector<std::string>& driveTypes()
 {
-    static const std::vector<std::string> t { "Tube", "Hard Clip", "Fold", "Bitcrush", "Asym", "Fuzz" };
+    // new types only ever go on the end: sessions keep the type as its place in this list
+    static const std::vector<std::string> t { "Tube", "Hard Clip", "Fold", "Bitcrush", "Grit", "Fuzz", "Tape" };
     return t;
 }
-inline int driveStageType (int t) { static const int k[] = { 1, 2, 3, 4, 6, 7 }; return k[std::clamp (t, 0, 5)]; }
+inline int driveStageType (int t) { static const int k[] = { 1, 2, 3, 4, 6, 7, 8 }; return k[std::clamp (t, 0, 6)]; }
+/** The DRIVE flavours in the order the SIMPLE picker lists them (as places in driveTypes()). */
+inline const std::vector<int>& driveFlavourOrder() { static const std::vector<int> k { 6, 0, 1, 2, 3, 4, 5 }; return k; }
+
+/** RELEASE SYNC: the note lengths it snaps to, from the RELEASE knob's time. */
+inline const char* releaseSyncName (int i) { static const char* k[] = { "1/32", "1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS" }; return k[std::clamp (i, 0, 6)]; }
+inline double releaseSyncQuarters (int i) { static const double q[] = { 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0 }; return q[std::clamp (i, 0, 6)]; }
+inline int releaseSyncIndex (float releaseMs)
+{
+    static const float edge[] = { 40, 90, 180, 350, 700, 1400 };
+    int i = 0;
+    while (i < 6 && releaseMs >= edge[i]) ++i;
+    return i;
+}
 
 inline const std::vector<std::string>& lfoRates()
 {
@@ -108,12 +122,17 @@ inline const std::vector<ParamDef>& paramDefs()
         F ("drop_amt", "Drop", 0, 48, 12, "st",
            "The pitch drop at the start of each note: how far above the note it starts, in semitones. This is the 808's punch. OSC A and B drop with it.");
         F ("drop_time", "Drop Time", 5, 1000, 70, "ms", "How long the pitch takes to fall to the note.", 120);
-        C ("amp_mode", "Length Mode", { "808 Decay", "Hold Note" }, 0,
-           "808 DECAY: each note fades out over DECAY, like a classic 808. HOLD NOTE: the sound holds for as long as the MIDI note does, "
-           "the way most synth basses play.");
         F ("amp_attack", "Attack", 0, 200, 0, "ms", "Fade-in at the start of each note. 0 is the hardest hit.", 20);
-        F ("amp_decay", "Decay", 50, 10000, 1400, "ms", "How long the sound rings out (808 DECAY mode).", 1200);
-        F ("amp_release", "Release", 5, 3000, 120, "ms", "Fade-out after you let go of the note.", 250);
+        F ("amp_decay", "Decay", 50, 10000, 1400, "ms", "How long the sound takes to fall from the hit to the SUSTAIN level.", 1200);
+        F ("amp_sustain", "Sustain", 0, 100, 0, "%",
+           "SUSTAIN: how loud the bass stays while you hold the key. 0% rings out over DECAY like a classic 808, 100% holds full "
+           "for as long as the note does.");
+        F ("amp_release", "Release", 5, 3000, 120, "ms", "RELEASE: how long it keeps ringing after you let go of the key.", 250);
+        C ("note_mode", "Note Mode", { "Hold", "One-Shot" }, 0,
+           "HOLD: the note stops when your MIDI note ends (then RELEASE). ONE-SHOT: every hit plays out its whole DECAY, "
+           "however short the MIDI note, like a drum.");
+        C ("rel_sync", "Release Sync", { "Free", "Sync" }, 0,
+           "RELEASE SYNC: the release snaps to a note length in time with your track (1/32 up to 2 bars) instead of a time.");
         F ("click", "Click", 0, 100, 25, "%", "A short click on the attack, so the 808 cuts through on small speakers.");
         F ("body", "Body", 0, 100, 0, "%", "Warm harmonics from the 808 itself in the low mids (about 100 to 300 Hz), so it's heard on laptops and phones.");
 
@@ -151,6 +170,8 @@ inline const std::vector<ParamDef>& paramDefs()
         C ("sub_oct", "Sub Octave", { "Same", "-1 Oct", "-2 Oct" }, 1, "Plays the sub at the note, an octave below or two octaves below.");
 
         // ---- SAMPLE: your own sound, played with each note
+        B ("smp_autotune", "Auto Tune", true,
+           "AUTO TUNE: when you load a sound, TOXN finds its pitch and tunes it, so it plays the note you play.");
         B ("smp_on", "Sample On", false, "SAMPLE: load your own sound and TOXN plays it with each note, as a layer beside the 808.");
         F ("smp_level", "Sample Level", -36, 6, -6, "dB", "How loud your sample plays.");
         C ("smp_route", "Sample Route", { "Clean", "Through Drive" }, 0,
@@ -167,7 +188,7 @@ inline const std::vector<ParamDef>& paramDefs()
         // ---- DRIVE
         B ("drv_on", "Drive On", false, "DRIVE: one distortion for the whole bass, from warm tube to broken fuzz.");
         C ("drv_type", "Drive Type", driveTypes(), 0,
-           "TUBE warm and round, HARD CLIP loud and brutal, FOLD metallic, BITCRUSH lo-fi, ASYM buzzy, FUZZ fat and broken.");
+           "TAPE soft and thick, TUBE warm and round, HARD CLIP loud and brutal, FOLD metallic, BITCRUSH lo-fi, GRIT buzzy, FUZZ fat and broken.");
         F ("drv_amt", "Drive", 0, 100, 30, "%", "How hard the bass is pushed into DRIVE.");
         F ("drv_tone", "Drive Tone", -100, 100, 0, "%", "Darker to brighter after the drive.");
         F ("drv_mix", "Drive Mix", 0, 100, 100, "%", "Blend of the driven sound with the clean one.");
@@ -208,17 +229,22 @@ inline const std::vector<ParamDef>& paramDefs()
             }
 
         // ---- MASTER
-        F ("squash_amt", "Squash", 0, 100, 0, "%", "Three-band compression after everything: thick and even, the quiet parts come up. 0% is off.");
+        F ("squash_amt", "Comp", 0, 100, 0, "%", "COMP: three-band compression after everything, thick and even, the quiet parts come up. 0% is off.");
         C ("squash_style", "Squash Style", { "Light", "Medium", "Heavy" }, 1,
            "LIGHT keeps the punch, MEDIUM evens it out, HEAVY squeezes hard and lifts every detail.");
         F ("mono_below", "Sub Mono", 0, 400, 120, "Hz", "Keeps everything below this frequency in mono, so the low end is solid on any system.", 150);
         F ("width", "Width", 0, 100, 30, "%", "Spreads the sound above SUB MONO across the speakers.");
         C ("clip", "Clip", { "Off", "Soft", "Hard" }, 1, "A last clipper so TOXN never goes over 0 dB. SOFT is smooth, HARD is louder and rougher.");
         F ("out_gain", "Output", -24, 12, 0, "dB", "Level coming out of TOXN.");
+        B ("duck_on", "Duck", false,
+           "DUCK: the bass dips for a moment at the start of every hit, so your kick comes through, then swells back.");
+        F ("duck_depth", "Duck Depth", 0, 100, 65, "%", "How far DUCK dips the bass at the start of each hit.");
+        F ("duck_time", "Duck Time", 10, 400, 90, "ms", "How long DUCK takes to swell back up after each hit.", 100);
 
         // ---- SIMPLE: five big knobs, each moving several settings. They add to what is set, so 0 (or the middle) plays it as set.
         F ("simple_sub", "Sub Amount", 0, 100, 0, "%", "SUB: brings in the clean sub, keeps the lows in mono and keeps them out of the drive.");
         F ("simple_punch", "Punch", 0, 100, 0, "%", "PUNCH: more click, a bigger pitch drop and a harder attack.");
+        // LENGTH left the first page in 0.6 (SUSTAIN and RELEASE took its place). It stays so older sets load, folded into DECAY and RELEASE.
         F ("simple_length", "Length", 0, 100, 50, "%", "LENGTH: shorter to the left, longer to the right. The middle plays DECAY and RELEASE as set.");
         F ("simple_drive", "Drive Amount", 0, 100, 0, "%", "DRIVE: warmth up to grit. Pushes the drive, the clipper and the 808's BODY.");
         F ("simple_tone", "Tone", 0, 100, 50, "%", "TONE: darker to the left, brighter to the right. Moves the filter, its resonance and how much of the oscillators you hear.");
@@ -228,10 +254,10 @@ inline const std::vector<ParamDef>& paramDefs()
             F ("macro" + std::to_string (k), "Macro " + std::to_string (k), 0, 100, 0, "%",
                "MACRO " + std::to_string (k) + ": turns every knob you assigned to it at once. Right-click any knob and pick Assign to Macro.");
 
-        // The eight on the PLAY row come first, so a controller that maps the first eight parameters by itself
+        // The eight on the first page come first, so a controller that maps the first eight parameters by itself
         // (like the Komplete Kontrol S49 in Ableton Live) puts them on its eight knobs. The order is only for hosts:
         // sessions, presets and snapshots find every parameter by its name, so moving them breaks nothing.
-        static const char* const firstEight[] = { "filt_cutoff", "filt_reso", "drv_amt", "drop_amt", "amp_decay", "glide", "osc_detune", "squash_amt" };
+        static const char* const firstEight[] = { "simple_punch", "amp_sustain", "amp_release", "glide", "simple_drive", "simple_tone", "squash_amt", "simple_sub" };
         auto rank = [] (const P& p)
         {
             for (int i = 0; i < 8; ++i) if (p.id == firstEight[i]) return i;
@@ -243,10 +269,10 @@ inline const std::vector<ParamDef>& paramDefs()
     return defs;
 }
 
-/** The PLAY row: the first eight parameters, as the S49 sees them. */
+/** The eight big knobs: the first eight parameters, as the S49 sees them. */
 inline const char* playRowId (int i)
 {
-    static const char* const k[] = { "filt_cutoff", "filt_reso", "drv_amt", "drop_amt", "amp_decay", "glide", "osc_detune", "squash_amt" };
+    static const char* const k[] = { "simple_punch", "amp_sustain", "amp_release", "glide", "simple_drive", "simple_tone", "squash_amt", "simple_sub" };
     return k[std::clamp (i, 0, 7)];
 }
 
@@ -283,6 +309,43 @@ inline const ParamDef* findDef (const std::string& id)
 inline const char* moduleTitle (int m) { static const char* k[] = { "808", "OSC A", "OSC B", "SUB", "SAMPLE", "DRIVE", "FILTER", "MOD" }; return k[m]; }
 /** The on/off parameter of each tile ("" for MOD, which is on whenever something is routed). */
 inline const char* moduleOnId (int m) { static const char* k[] = { "core_on", "oa_on", "ob_on", "sub_on", "smp_on", "drv_on", "filt_on", "" }; return k[m]; }
+
+/** Settings saved before 0.6, brought up to date. Works on a list of (id, value) pairs, as found in a
+    session, a preset file or a snapshot:
+    - LENGTH MODE (808 DECAY or HOLD NOTE) became SUSTAIN: HOLD NOTE is SUSTAIN 100%, 808 DECAY is 0%.
+    - the SIMPLE LENGTH knob is folded into DECAY and RELEASE (the same sums it used), then sits back in the middle.
+    Returns true if anything changed. */
+template <typename Get, typename Set, typename Has>
+inline bool migrateLegacy (Get get, Set set, Has has)
+{
+    bool changed = false;
+    if (has ("amp_mode") && ! has ("amp_sustain"))
+    {
+        set ("amp_sustain", get ("amp_mode") > 0.5f ? 100.0f : 0.0f);
+        changed = true;
+    }
+    if (has ("simple_length"))
+    {
+        const float len = std::clamp ((get ("simple_length") * 0.01f - 0.5f) * 2.0f, -1.0f, 1.0f);
+        if (std::abs (len) > 0.001f)
+        {
+            const float dec = has ("amp_decay") ? get ("amp_decay") : 1400.0f, rel = has ("amp_release") ? get ("amp_release") : 120.0f;
+            set ("amp_decay", std::clamp (dec * std::exp2 (len * 2.0f), 50.0f, 10000.0f));
+            set ("amp_release", std::clamp (rel * std::exp2 (len * 1.3f), 5.0f, 3000.0f));
+            set ("simple_length", 50.0f);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+inline void migrateLegacy (std::vector<std::pair<std::string, float>>& v)
+{
+    auto find = [&v] (const std::string& id) { for (auto& kv : v) if (kv.first == id) return &kv; return (std::pair<std::string, float>*) nullptr; };
+    migrateLegacy ([&] (const std::string& id) { auto* kv = find (id); return kv != nullptr ? kv->second : 0.0f; },
+                   [&] (const std::string& id, float x) { if (auto* kv = find (id)) kv->second = x; else v.emplace_back (id, x); },
+                   [&] (const std::string& id) { return find (id) != nullptr; });
+}
 
 /** A MIDI note as Ableton names it: 36 is C1. */
 inline std::string noteName (int n)
